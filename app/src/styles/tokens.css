@@ -1,0 +1,94 @@
+/*
+ * 东辰 · 私人生活顾问 — 环绕地球仪圆弧布局语义设计 Token
+ * 遵循：
+ * - 打开直达深色主界面（取消浅色欢迎页）
+ * - 全界面无边框、无选项卡、无框，文字漂浮沿圆弧排布
+ * - 无障碍硬底线：所有前景色/背景色对比度 ≥ 4.5:1（WCAG AA），焦点环清晰保留
+ * - 零外部 CDN 字体依赖：系统字体栈与等宽遥测字体栈
+ * - Liquid Glass 克制原则：backdrop-filter 仅用于按需浮动抽屉、主动提醒与球面唤醒提示，不用于正文对话流
+ */
+
+:root {
+  /* 字体栈（零外部 CDN） */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", "Consolas", ui-monospace, Menlo, monospace;
+
+  /* 间距标尺（Skill suggestion: 4/8/12/16/20/24/32px） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 圆角体系 */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* 兼容既有变量的动效别名（源定义位于 assets/motion/motion.css） */
+  --ease-standard: var(--motion-ease-standard, cubic-bezier(0.32, 0.72, 0, 1));
+  --duration-fast: var(--motion-duration-micro, 160ms);
+  --duration-normal: var(--motion-duration-panel-in, 320ms);
+
+  /* ===== 深色主界面 HUD 语义色阶（圆弧漂浮排版 + 无障碍高对比度） ===== */
+  --hud-bg: #080a0f;
+  --hud-surface: #11151e;
+  --hud-surface-elevated: #171d29;
+  --hud-surface-hover: #212a3b;
+  --hud-glass: rgba(15, 19, 28, 0.76);
+  --hud-glass-strong: rgba(15, 19, 28, 0.88);
+
+  --hud-shadow-float: 0 20px 54px rgba(0, 0, 0, 0.56), 0 4px 16px rgba(0, 0, 0, 0.32);
+  --hud-shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --hud-glow-silver: 0 0 14px rgba(220, 232, 248, 0.48);
+  --hud-glow-accent: 0 0 22px rgba(104, 176, 255, 0.28);
+  --hud-glow-speak: 0 0 26px rgba(88, 220, 178, 0.28);
+  --hud-glow-listen: 0 0 26px rgba(108, 181, 255, 0.30);
+  --hud-glow-think: 0 0 26px rgba(240, 182, 92, 0.26);
+
+  /* 漂浮文字对比度（全部对 #080a0f 与 #11151e 远超 4.5:1） */
+  --hud-text-primary: #f2f5fa;
+  --hud-text-secondary: #c1cbe0;
+  --hud-text-muted: #98a6be;
+  --hud-silver-arc: #dce6f5;
+
+  --hud-accent: #73baff;
+  --hud-accent-fill: #1766d6;
+  --hud-accent-fill-hover: #1355b5;
+  --hud-accent-soft: #13253e;
+  --hud-on-accent: #ffffff;
+
+  --hud-ok: #52daa2;
+  --hud-ok-bg: #122921;
+  --hud-listen: #73baff;
+  --hud-listen-bg: #132338;
+  --hud-think: #f2bb63;
+  --hud-think-bg: #2c2212;
+  --hud-speak: #5ce0b7;
+  --hud-speak-bg: #112924;
+  --hud-danger: #ff8289;
+  --hud-danger-bg: #311519;
+  --hud-focus: #73baff;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --hud-surface: #141924;
+    --hud-surface-elevated: #1c2433;
+    --hud-text-secondary: #dae3f2;
+    --hud-text-muted: #bdc9de;
+    --hud-glass: #12161e;
+    --hud-glass-strong: #12161e;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --hud-glass: #11151e;
+    --hud-glass-strong: #11151e;
+  }
+}
