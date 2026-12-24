@@ -79,17 +79,17 @@ node "$env:USERPROFILE\.gemini\config\skills\apple-design\scripts\contrast.mjs" 
 
 ## 4. 用户本地打开的完整命令
 
-在项目根目录 `C:\Users\Administrator\jingzhao-advisor` 下打开两个 PowerShell 窗口分别启动前后端：
+在项目根目录 `<project-root>`（例如 `dongchen-advisor`）下打开两个 PowerShell 窗口分别启动前后端：
 
 ### 窗口 1：启动后端（`127.0.0.1:18765`）
 ```powershell
-cd C:\Users\Administrator\jingzhao-advisor
+cd <project-root>
 .\.venv\Scripts\python.exe -m uvicorn core.main:app --host 127.0.0.1 --port 18765
 ```
 
 ### 窗口 2：启动前端（`127.0.0.1:5173`）
 ```powershell
-cd C:\Users\Administrator\jingzhao-advisor\app
+cd <project-root>\app
 npm run dev
 ```
 

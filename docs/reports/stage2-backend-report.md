@@ -6,7 +6,7 @@
 
 - `core/`：配置、数据库、成本检查、WebSocket 和服务生命周期。`data/dongchen.db` 包含 settings、reminders、tts_cache、cost_ledger、user_profile、memories、conversations、health_logs，另有 memories_fts 和同步触发器。
 - `modules/`：CPU、内存、系统盘、网络和可选 NVML；免 Key 天气、节日、待办、口播兜底；APScheduler 恢复单次/每日/每周规则，支持久坐、深夜、全屏、免打扰、冷却和分类开关。
-- [接口契约](api-contract.md)：GET `/api/system/health`、`/api/briefing/today`、`/api/cost/summary`；GET/POST `/api/reminders`，GET/PATCH/DELETE `/api/reminders/{id}`，POST `/api/reminders/{id}/action`；WS `/ws/events`。
+- [接口契约](../api-contract.md)：GET `/api/system/health`、`/api/briefing/today`、`/api/cost/summary`；GET/POST `/api/reminders`，GET/PATCH/DELETE `/api/reminders/{id}`，POST `/api/reminders/{id}/action`；WS `/ws/events`。
 
 ## 2. 怎么验证
 

@@ -1,10 +1,27 @@
+# Secrets & runtime data
 .env
+.env.local
 data/
+
+# Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+*.pyo
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+
+# Frontend / Node / TypeScript
 node_modules/
 dist/
+*.tsbuildinfo
+
+# Logs & browser test profiles
+*.log
 .edge-e2e-profile-*/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db

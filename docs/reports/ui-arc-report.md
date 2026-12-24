@@ -19,7 +19,7 @@
   - 当浏览器未解锁音频或拦截自动播放时，在地球仪下半球表面呈现轻量、无边框、非阻塞的「点击唤醒东辰 · 解锁语音播报 / 唤醒东辰 · 解锁音频」悬浮提示；点击一次即触发球面唤醒涟漪、解锁浏览器音频并续播简报，随后自动退隐，不整页拦截交互。
 
 ### 2. 环绕地球仪的三段真圆弧布局
-新增统一圆弧几何引擎 [`app/src/lib/arcGeometry.ts`](../app/src/lib/arcGeometry.ts)，以地球仪视觉球心 `(cx, cy)` 与真实渲染半径 `R = 0.39 * stageSize` 为唯一锚点，驱动全屏漂浮、无边框、无选项卡、无底框的三段圆弧排布：
+新增统一圆弧几何引擎 [`app/src/lib/arcGeometry.ts`](../../app/src/lib/arcGeometry.ts)，以地球仪视觉球心 `(cx, cy)` 与真实渲染半径 `R = 0.39 * stageSize` 为唯一锚点，驱动全屏漂浮、无边框、无选项卡、无底框的三段圆弧排布：
 
 - **上半弧（`DailyHud.tsx`、`DailyHud.module.css`）**：
   - **外圈遥测弧（`∩` 形）**：`DONGCHEN // CORE`、实时时钟、天气、`CPU / 内存 / 网络`、后端在线状态，按实测元素宽度沿弧长分布并旋转至真实切线角，自适应放大有效半径杜绝窄窗重叠。
@@ -68,7 +68,7 @@
 
 ## 三、验收截图留存（`docs/shots/`）
 
-1. `1920×1080` 打开直达深色主界面（上/右/下三段圆弧、发光银线与星标、球面唤醒提示、右上自检异常浮标、左半留空）：[`docs/shots/arc-01-main-1920x1080.png`](shots/arc-01-main-1920x1080.png)
-2. `1024×700` 紧凑桌面窗口适配（零溢出、零遮挡、三段圆弧完整）：[`docs/shots/arc-02-main-1024x700.png`](shots/arc-02-main-1024x700.png)
-3. 发送「汇报今日简报」触发 `speaking` 播报浮动状态（`peakSpeakWeight = 0.999` + 右半弧对话流更新）：[`docs/shots/arc-03-speaking-float.png`](shots/arc-03-speaking-float.png)
-4. 顶部圆弧入口呼出无边框「设置」抽屉叠加态：[`docs/shots/arc-04-drawer-overlay.png`](shots/arc-04-drawer-overlay.png)
+1. `1920×1080` 打开直达深色主界面（上/右/下三段圆弧、发光银线与星标、球面唤醒提示、右上自检异常浮标、左半留空）：[`docs/shots/arc-01-main-1920x1080.png`](../shots/arc-01-main-1920x1080.png)
+2. `1024×700` 紧凑桌面窗口适配（零溢出、零遮挡、三段圆弧完整）：[`docs/shots/arc-02-main-1024x700.png`](../shots/arc-02-main-1024x700.png)
+3. 发送「汇报今日简报」触发 `speaking` 播报浮动状态（`peakSpeakWeight = 0.999` + 右半弧对话流更新）：[`docs/shots/arc-03-speaking-float.png`](../shots/arc-03-speaking-float.png)
+4. 顶部圆弧入口呼出无边框「设置」抽屉叠加态：[`docs/shots/arc-04-drawer-overlay.png`](../shots/arc-04-drawer-overlay.png)

@@ -10,17 +10,17 @@
 |---|---|---|---|
 | `curves.ts` | TS 规范与弹簧参数 | 定义统一缓动曲线、时长常量、地球仪四态弹簧参数（`speakRise` / `speakSettle` / `listen` / `think`）及方块径向浮动幅度上限 | 被 `globeEngine.ts`、`App.tsx`、`DailyHud.tsx`、`ReminderToast.tsx`、`wakeRipple.ts` 统一引用 |
 | `motion.css` | CSS 动效 Token 与 Keyframes | 定义 `--motion-ease-*`、`--motion-duration-*` 变量，以及开机切 HUD、提醒卡片入退场、抽屉滑入滑出、字幕切换、唤醒光环关键帧 | 在 `main.tsx` 全局加载，供各组件 CSS Module 调用 |
-| `wakeRipple.ts` | Canvas 2D 唤醒光波素材 | 提供 `evaluateWakeRipple()` 包络函数与 `mountWakeRippleOverlay()` 外圈银光双波涟漪画布控制器（动画结束即停帧，零常驻开销） | 点击「唤醒东辰」或由开机简报切入 HUD 唤醒地球仪时触发 |
-| `BootGlobeEmblem.tsx` + `.module.css` | Canvas 2D 简报段地球仪徽章 | 在浅色开机简报页呈现与 HUD 居中地球仪同源的灰度方块球体徽章，支持播报微浮、唤醒涟漪与离场放大衔接 | 开机简报页首屏展示；播报中微浮；点击「唤醒东辰」触发涟漪；切入 HUD 时启动放大衔接 |
+| `wakeRipple.ts` | Canvas 2D 唤醒光波素材 | 提供 `evaluateWakeRipple()` 包络函数与 `mountWakeRippleOverlay()` 外圈银光双波涟漪画布控制器（动画结束即停帧，零常驻开销） | 点击「唤醒东辰」唤醒地球仪时触发 |
+
+> 注：早期浅色开机欢迎页配套组件 `BootGlobeEmblem.tsx` 已在主界面融合重构后移除，当前打开即直达深色地球仪 HUD。
 
 ---
 
 ## 二、四大核心动效规格
 
-### a. 开机简报 → HUD 居中主体过场
-- **视觉路径**：开机简报页柔和退场（`dcBootStageLeave`，轻微缩小淡出）同时 `BootGlobeEmblem` 放大淡出；HUD 阶段进入后，居中 2.5D 地球仪通过 `dcGlobeHandoffEmerge`（`scale(0.56) → scale(1)`，`620ms`，`cubic-bezier(0.22, 1, 0.36, 1)`）浮现至画面正中，同时触发一次轻柔唤醒涟漪，顶栏与环绕悬浮层延迟柔和显影。
-- **触发时机**：开机简报播报完毕倒计时结束、用户点击「跳过进入主界面」或按 `Esc`。
-- **降级策略**：`prefers-reduced-motion: reduce` 开启时跳过缩放位移，直接切换页面。
+### a. 主界面地球仪入场衔接（历史过场规格留档）
+- **视觉路径**：当前版本已停用浅色开机欢迎页，打开直达居中 2.5D 地球仪 HUD；居中地球仪保留 `dcGlobeHandoffEmerge`（`scale(0.56) → scale(1)`，`620ms`，`cubic-bezier(0.22, 1, 0.36, 1)`）入场与唤醒涟漪能力，环绕悬浮层延迟柔和显影。
+- **降级策略**：`prefers-reduced-motion: reduce` 开启时跳过缩放位移，直接呈现。
 
 ### b. 唤醒东辰：方块静止 → 浮动唤醒涟漪
 - **视觉路径**：WebGL / Canvas 2D 地球仪引擎内置 `uWakeProgress` / `uWakeEnvelope`（总时长 `1280ms`），驱动球面灰度圆角方块自正面中心向边缘扫出一道弹性径向浮动波（峰值 `+0.056R`）并伴随银灰微光，外围 `wakeRipple.ts` 同步渲染双层柔和光波环。

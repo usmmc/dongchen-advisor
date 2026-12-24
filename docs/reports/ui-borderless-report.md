@@ -30,7 +30,7 @@
   - **`prefers-reduced-motion: reduce`**：开启后所有状态浮动权重（`speakWeight` / `listenWeight` / `thinkWeight` / `wakeEnvelope`）与自转速度强制归零静止，仅保留高对比文字与状态标识。
 
 ### 3. 过场动画与动效素材（`app/src/assets/motion/`）
-新增独立动效素材目录及完整说明文档 [`app/src/assets/motion/README.md`](../app/src/assets/motion/README.md)：
+新增独立动效素材目录及完整说明文档 [`app/src/assets/motion/README.md`](../../app/src/assets/motion/README.md)：
 - `curves.ts`：统一缓动曲线、时长常量、四态物理弹簧参数及径向浮动幅度约束。
 - `motion.css`：全局动效 CSS Token 与全部入/退场关键帧（`dcBootStageLeave`、`dcHudStageEnter`、`dcGlobeHandoffEmerge`、`dcOrbitLayerIn`、`dcToastEnter` / `dcToastExit`、`dcDrawerEnter` / `dcDrawerExit`、`dcSubtitleSwitch`、`dcThinkingPulse`）。
 - `wakeRipple.ts`：唤醒东辰外圈双层银光涟漪 Canvas 2D 叠加层（播完自动停帧，零常驻开销），与球面方块径向涟漪同步触发。
