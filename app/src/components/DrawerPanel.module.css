@@ -1,0 +1,135 @@
+/*
+ * 右侧无边框渐进披露功能抽屉
+ * - 严格位于右半区（right: 20px, width ≤ 440px），在 1024×700 与 1920×1080 均不侵入左半留空区
+ * - 零边框（border: 0），仅在浮动抽屉本身使用 Liquid Glass 毛玻璃
+ */
+
+.drawer {
+  position: fixed;
+  top: 68px;
+  right: 20px;
+  bottom: 20px;
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100vh - 88px);
+  z-index: 42;
+  padding: 16px 16px 14px;
+  border-radius: var(--radius-xl);
+  border: 0;
+  background: var(--hud-glass-strong);
+  backdrop-filter: blur(24px) saturate(1.32);
+  -webkit-backdrop-filter: blur(24px) saturate(1.32);
+  box-shadow: var(--hud-shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: dcDrawerEnter var(--motion-duration-panel-in) var(--motion-ease-standard) both;
+}
+
+.drawer[data-exiting="true"] {
+  animation: dcDrawerExit var(--motion-duration-panel-out) var(--motion-ease-exit) forwards;
+  pointer-events: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.titleDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hud-accent);
+  box-shadow: 0 0 10px var(--hud-accent);
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--hud-text-primary);
+}
+
+.closeBtn {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--hud-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.closeBtn:hover {
+  background: var(--hud-surface-hover);
+  color: var(--hud-text-primary);
+}
+
+.tabBar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--hud-surface);
+  flex-shrink: 0;
+}
+
+.tabBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--hud-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.tabBtn:hover {
+  color: var(--hud-text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tabBtn[data-active="true"] {
+  background: var(--hud-accent-fill);
+  color: var(--hud-on-accent);
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    animation: none !important;
+  }
+}
