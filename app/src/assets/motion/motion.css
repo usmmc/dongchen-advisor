@@ -1,0 +1,163 @@
+/*
+ * 东辰 · 统一过场动效与动画素材样式表
+ * 所有曲线、时长、入场/退场关键帧集中维护，自动遵循 prefers-reduced-motion。
+ */
+
+:root {
+  --motion-ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 0.9, 1);
+  --motion-ease-emerge: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --motion-duration-micro: 160ms;
+  --motion-duration-subtitle: 260ms;
+  --motion-duration-panel-in: 320ms;
+  --motion-duration-panel-out: 220ms;
+  --motion-duration-stage: 620ms;
+  --motion-duration-wake: 1280ms;
+}
+
+/* a. 开机简报 → HUD 过场 */
+@keyframes dcBootStageLeave {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.975);
+    filter: blur(4px);
+  }
+}
+
+@keyframes dcHudStageEnter {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes dcGlobeHandoffEmerge {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.56) translateY(-18px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.015) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes dcOrbitLayerIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* b. 唤醒东辰：外圈银光涟漪 */
+@keyframes dcWakePulseRing {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  20% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+/* c. 提醒卡片入场 / 退场 */
+@keyframes dcToastEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dcToastExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.97);
+  }
+}
+
+/* c. 抽屉滑入 / 滑出 */
+@keyframes dcDrawerEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dcDrawerExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0) scale(0.985);
+  }
+}
+
+/* c. 字幕切换 */
+@keyframes dcSubtitleSwitch {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* d. 思考微光指示 */
+@keyframes dcThinkingPulse {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-micro: 1ms;
+    --motion-duration-subtitle: 1ms;
+    --motion-duration-panel-in: 1ms;
+    --motion-duration-panel-out: 1ms;
+    --motion-duration-stage: 1ms;
+    --motion-duration-wake: 1ms;
+  }
+}
