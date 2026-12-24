@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { TASSEL_SILVER_ART } from '../assets/art';
 import { type ArcLayoutMetrics, computeRightArcX } from '../lib/arcGeometry';
 import type {
   ChatMessage,
@@ -16,6 +17,7 @@ interface ChatPanelProps {
   isThinking: boolean;
   layout: ArcLayoutMetrics;
   latestTaskProgress?: TaskProgressEvent | null;
+  hidden?: boolean;
   onCollapse?: () => void;
   onOpenHealthPanel?: () => void;
   onMemoryChanged?: () => void;
@@ -28,6 +30,7 @@ export function ChatPanel({
   isThinking,
   layout,
   latestTaskProgress,
+  hidden = false,
   onCollapse,
   onOpenHealthPanel,
   onMemoryChanged,
@@ -130,6 +133,8 @@ export function ChatPanel({
     <section
       className={styles.rightArcRegion}
       data-arc="right"
+      data-hidden={hidden}
+      aria-hidden={hidden}
       aria-label="右半弧对话与行动记录"
     >
       {/* 右半弧漂浮标题（无框无底，沿球体右上肩悬浮） */}
@@ -141,7 +146,12 @@ export function ChatPanel({
         }}
       >
         <div className={styles.headerMeta}>
-          <span className={styles.headerDot} aria-hidden="true" />
+          <img
+            src={TASSEL_SILVER_ART.starNodeHd}
+            alt=""
+            aria-hidden="true"
+            className={styles.headerStar}
+          />
           <h2 className={styles.panelTitle}>对话与行动记录</h2>
           <span className={styles.countTag}>{messages.length} 条</span>
         </div>
@@ -152,7 +162,9 @@ export function ChatPanel({
             onClick={onCollapse}
             aria-label="收起右半弧对话记录"
           >
-            <CloseIcon size={13} />
+            <span className={styles.collapseGlyph}>
+              <CloseIcon size={13} />
+            </span>
           </button>
         )}
       </div>
@@ -195,53 +207,62 @@ export function ChatPanel({
                 data-role={msg.role}
                 style={{ width: `${layout.rightMaxItemWidth}px` }}
               >
-                <span className={styles.orbitNode} aria-hidden="true" />
-                <div className={styles.entryBody}>
-                  <div className={styles.msgMeta}>
-                    <span className={styles.author}>
-                      {msg.role === 'assistant' ? '东辰' : '先生'}
-                    </span>
-                    {msg.routeLabel && (
-                      <span className={styles.routeTag}>{msg.routeLabel}</span>
+                <div className={styles.entrySurface}>
+                  <img
+                    src={TASSEL_SILVER_ART.starNodeHd}
+                    alt=""
+                    aria-hidden="true"
+                    className={styles.orbitNode}
+                  />
+                  <div className={styles.entryBody}>
+                    <div className={styles.msgMeta}>
+                      <span className={styles.author}>
+                        {msg.role === 'assistant' ? '东辰' : '先生'}
+                      </span>
+                      {msg.routeLabel && (
+                        <span className={styles.routeTag}>{msg.routeLabel}</span>
+                      )}
+                      <span className={styles.time}>{msg.timestamp}</span>
+                      {msg.role === 'assistant' && (
+                        <button
+                          type="button"
+                          className={styles.copyBtn}
+                          onClick={() => handleCopy(msg)}
+                          aria-label="复制东辰的这条回复"
+                        >
+                          <span className={styles.copyGlyph}>
+                            <CopyIcon size={12} />
+                            <span>{copiedId === msg.id ? '已复制' : '复制'}</span>
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    <p className={styles.text}>{msg.text}</p>
+
+                    {normalizedCards.length > 0 && (
+                      <RecommendCard
+                        cards={normalizedCards}
+                        onOpenHealthPanel={onOpenHealthPanel}
+                        onHealthMutated={onHealthMutated}
+                      />
                     )}
-                    <span className={styles.time}>{msg.timestamp}</span>
-                    {msg.role === 'assistant' && (
-                      <button
-                        type="button"
-                        className={styles.copyBtn}
-                        onClick={() => handleCopy(msg)}
-                        aria-label="复制东辰的这条回复"
-                      >
-                        <CopyIcon size={12} />
-                        <span>{copiedId === msg.id ? '已复制' : '复制'}</span>
-                      </button>
+
+                    {msg.newMemories && msg.newMemories.length > 0 && (
+                      <MemoryNoticeBar
+                        memories={msg.newMemories}
+                        onMemoryUndone={() => onMemoryChanged?.()}
+                      />
+                    )}
+
+                    {msg.pendingConfirmation && (
+                      <TaskConfirmCard
+                        task={msg.pendingConfirmation}
+                        liveProgress={latestTaskProgress}
+                        onTaskUpdated={(updated) => onTaskUpdated?.(msg.id, updated)}
+                      />
                     )}
                   </div>
-
-                  <p className={styles.text}>{msg.text}</p>
-
-                  {normalizedCards.length > 0 && (
-                    <RecommendCard
-                      cards={normalizedCards}
-                      onOpenHealthPanel={onOpenHealthPanel}
-                      onHealthMutated={onHealthMutated}
-                    />
-                  )}
-
-                  {msg.newMemories && msg.newMemories.length > 0 && (
-                    <MemoryNoticeBar
-                      memories={msg.newMemories}
-                      onMemoryUndone={() => onMemoryChanged?.()}
-                    />
-                  )}
-
-                  {msg.pendingConfirmation && (
-                    <TaskConfirmCard
-                      task={msg.pendingConfirmation}
-                      liveProgress={latestTaskProgress}
-                      onTaskUpdated={(updated) => onTaskUpdated?.(msg.id, updated)}
-                    />
-                  )}
                 </div>
               </article>
             );

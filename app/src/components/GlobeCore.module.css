@@ -4,16 +4,20 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--hud-bg);
-  z-index: 1;
+  background: transparent;
+  z-index: 3;
 }
 
 .stage {
   position: absolute;
-  transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
   justify-content: center;
+  will-change: left, transform;
+  transition:
+    left var(--duration-dock, 520ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1)),
+    top var(--duration-dock, 520ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--duration-dock, 520ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* 克制的氛围光晕，完全无描边，仅随 4 种状态柔和呼吸 */
@@ -25,16 +29,51 @@
   pointer-events: none;
   z-index: 3;
   mix-blend-mode: screen;
-  opacity: 0.34;
+  opacity: 0.36;
   transition:
     opacity var(--motion-duration-panel-in) var(--motion-ease-standard),
     transform var(--motion-duration-panel-in) var(--motion-ease-standard);
   background: radial-gradient(
     circle,
     transparent 48%,
-    rgba(216, 226, 242, 0.14) 62%,
+    rgba(220, 232, 248, 0.16) 62%,
     transparent 76%
   );
+}
+
+/* Nano Banana 高清流苏白银球缘双弧星晕（仅居中态呈现；贴边巨球态让位给外缘巨型半弧，保持球面纯净） */
+.silverAuraRing {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0.34;
+  transition: opacity 320ms var(--ease-standard);
+}
+
+.stageRoot[data-docked="true"] .silverAuraRing {
+  opacity: 0;
+}
+
+.auraArcTop,
+.auraArcBottom {
+  position: absolute;
+  left: 50%;
+  width: 96%;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 0 8px rgba(218, 234, 255, 0.32));
+}
+
+.auraArcTop {
+  top: -1%;
+  transform: translateX(-50%);
+}
+
+.auraArcBottom {
+  bottom: -1%;
+  transform: translateX(-50%) rotate(180deg);
+  opacity: 0.72;
 }
 
 .stageRoot[data-state="listening"] .ambientHalo {
@@ -130,10 +169,10 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 4;
+  z-index: 5;
 }
 
-/* 地球仪表面一次性「唤醒东辰」悬浮提示（不拦截整页，无边框，轻柔光晕） */
+/* 地球仪表面一次性「唤醒东辰」纯文字悬浮提示（零椭圆、零底框） */
 .wakeOverlay {
   position: absolute;
   left: 50%;
@@ -147,50 +186,60 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 34px;
-  padding: 0 16px;
-  border-radius: var(--radius-pill);
+  min-height: 32px;
+  padding: 2px 6px;
+  border-radius: 0;
   border: 0;
-  background: rgba(8, 10, 15, 0.76);
-  backdrop-filter: blur(14px) saturate(1.25);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  color: var(--hud-text-primary);
+  background: transparent;
+  color: var(--hud-silver-arc);
   font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.08em;
   white-space: nowrap;
-  box-shadow:
-    0 8px 26px rgba(0, 0, 0, 0.52),
-    0 0 22px rgba(210, 224, 245, 0.22);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.98),
+    0 0 18px rgba(220, 234, 255, 0.45);
   transition:
-    background var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+    color var(--motion-duration-micro) var(--motion-ease-standard),
+    transform 260ms var(--motion-ease-emerge),
+    text-shadow 260ms var(--motion-ease-standard);
 }
 
 .wakePromptBtn:hover {
-  background: rgba(17, 23, 35, 0.88);
-  transform: translateY(-1px);
-  box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.58),
-    0 0 28px rgba(108, 181, 255, 0.34);
+  color: #ffffff;
+  transform: scale(1.12);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.98),
+    0 0 16px rgba(235, 245, 255, 0.85),
+    0 0 32px rgba(115, 186, 255, 0.52);
+}
+
+.wakePromptBtn:active {
+  transform: scale(1.04);
 }
 
 .wakePromptBtn[data-blocked="true"] {
-  background: var(--hud-accent-fill);
-  color: var(--hud-on-accent);
-  box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.48),
-    var(--hud-glow-accent);
+  color: var(--hud-accent);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.98),
+    0 0 16px rgba(115, 186, 255, 0.65);
 }
 
 .wakePromptBtn[data-blocked="true"]:hover {
-  background: var(--hud-accent-fill-hover);
+  color: #d6ebff;
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.98),
+    0 0 20px rgba(180, 220, 255, 0.9),
+    0 0 36px rgba(115, 186, 255, 0.56);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ambientHalo {
     animation: none !important;
+  }
+
+  .stage {
+    transition: none !important;
   }
 
   .wakePromptBtn:hover {

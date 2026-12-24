@@ -1,0 +1,19 @@
+.backLayer,
+.frontLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+
+/* 后景丝绸粉末流：穿行于深空底色与 2.5D 地球仪之间，营造立体纵深 */
+.backLayer {
+  z-index: 1;
+}
+
+/* 前景轻纱微粉：极轻柔掠过球体外缘，不遮挡球体核心与文字阅读 */
+.frontLayer {
+  z-index: 6;
+}

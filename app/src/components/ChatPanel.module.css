@@ -1,7 +1,9 @@
 /*
  * 右半弧 · 漂浮对话与行动记录
- * 无边框、无面板底框、无卡片框、无 backdrop-filter：
- * 条目文字保持水平以保证中文长句可读性，整体水平位移沿地球仪右弧实时错落排布。
+ * 无边框、无面板底框、无卡片框、无隐形椭圆按钮：
+ * - 常规状态下条目微幅内收贴近 2.5D 地球仪右弧，保持克制安静；
+ * - 鼠标悬浮到某条对话记录时，条目沿右弧法线柔和向右外展微放大，并点亮左侧星菱节点与正文；
+ * - 收起、复制等操作均为纯文字/纯图标按钮，直接响应放大与星辉高亮。
  */
 
 .rightArcRegion {
@@ -9,6 +11,17 @@
   inset: 0;
   pointer-events: none;
   z-index: 16;
+  transition: opacity 260ms var(--ease-standard), transform 320ms var(--ease-dock);
+}
+
+.rightArcRegion[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(18px, 0, 0);
+}
+
+.rightArcRegion[data-hidden="true"] * {
+  pointer-events: none !important;
 }
 
 .arcHeader {
@@ -24,23 +37,38 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  transform: translate3d(-3px, 0, 0) scale(0.95);
+  transform-origin: left center;
+  transition:
+    transform 280ms var(--motion-ease-emerge),
+    color 220ms var(--motion-ease-standard);
 }
 
-.headerDot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--hud-silver-arc);
-  box-shadow: var(--hud-glow-silver);
+.arcHeader:hover .headerMeta {
+  transform: translate3d(4px, 0, 0) scale(1.06);
+}
+
+.headerStar {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 6px rgba(210, 232, 255, 0.52));
+  margin: -4px -2px -4px -4px;
 }
 
 .panelTitle {
   margin: 0;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
   color: var(--hud-text-secondary);
-  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.9);
+  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.94);
+  transition: color 220ms var(--motion-ease-standard);
+}
+
+.arcHeader:hover .panelTitle {
+  color: var(--hud-glyph-bloom);
 }
 
 .countTag {
@@ -53,21 +81,32 @@
 .collapseBtn {
   min-width: 28px;
   min-height: 28px;
-  border-radius: var(--radius-pill);
+  padding: 2px;
+  border-radius: 0;
   border: 0;
   background: transparent;
   color: var(--hud-text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition:
-    color var(--duration-fast) var(--ease-standard),
-    background var(--duration-fast) var(--ease-standard);
 }
 
-.collapseBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--hud-text-primary);
+.collapseGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(0.92);
+  transition:
+    transform 260ms var(--motion-ease-emerge),
+    color 200ms var(--motion-ease-standard),
+    filter 240ms var(--motion-ease-standard);
+}
+
+.collapseBtn:hover .collapseGlyph,
+.collapseBtn:focus-visible .collapseGlyph {
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.25);
+  filter: drop-shadow(0 0 8px rgba(210, 232, 255, 0.72));
 }
 
 .arcScroll {
@@ -75,7 +114,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   pointer-events: auto;
-  padding: 18px 0 22px;
+  padding: 18px 16px 22px 0;
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
@@ -102,26 +141,54 @@
 
 .arcEntry {
   position: relative;
+  will-change: transform;
+  padding-right: 12px;
+}
+
+.entrySurface {
   display: flex;
   align-items: flex-start;
   gap: 11px;
+  /* 未悬浮时微微向地球仪右弧内收 */
+  transform: translate3d(-4px, 0, 0) scale(0.968);
+  transform-origin: left center;
+  transition:
+    transform 300ms var(--motion-ease-emerge),
+    opacity 240ms var(--motion-ease-standard);
   will-change: transform;
-  padding-right: 6px;
+}
+
+.arcEntry:hover .entrySurface,
+.arcEntry:focus-within .entrySurface {
+  /* 悬浮时沿右弧法线柔和向右舒展并轻微放大 */
+  transform: translate3d(7px, 0, 0) scale(1.032);
 }
 
 .orbitNode {
   flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  margin-top: 7px;
-  border-radius: 50%;
-  background: var(--hud-accent);
-  box-shadow: 0 0 10px rgba(115, 186, 255, 0.65);
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  margin-left: -4px;
+  margin-right: -4px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 5px rgba(200, 226, 255, 0.45));
+  opacity: 0.85;
+  transition:
+    transform 260ms var(--motion-ease-emerge),
+    opacity 240ms var(--motion-ease-standard),
+    filter 240ms var(--motion-ease-standard);
 }
 
 .arcEntry[data-role="user"] .orbitNode {
-  background: var(--hud-silver-arc);
-  box-shadow: var(--hud-glow-silver);
+  opacity: 0.65;
+}
+
+.arcEntry:hover .orbitNode,
+.arcEntry:focus-within .orbitNode {
+  opacity: 1;
+  transform: scale(1.36);
+  filter: brightness(1.24) contrast(1.16) drop-shadow(0 0 8px rgba(180, 220, 255, 0.72));
 }
 
 .entryBody {
@@ -142,8 +209,9 @@
 .author {
   font-size: 12px;
   font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--hud-accent);
-  text-shadow: 0 1px 8px rgba(8, 10, 15, 0.9);
+  text-shadow: 0 1px 8px rgba(8, 10, 15, 0.92);
 }
 
 .arcEntry[data-role="user"] .author {
@@ -163,26 +231,38 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 纯文字复制按钮：零椭圆背景，直接字与图标放大亮起 */
 .copyBtn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
   min-height: 28px;
-  padding: 0 7px;
-  border-radius: var(--radius-pill);
+  min-width: 28px;
+  padding: 2px 4px;
+  border-radius: 0;
   border: 0;
   background: transparent;
   color: var(--hud-text-muted);
   font-size: 11.5px;
   font-weight: 500;
-  transition:
-    color var(--duration-fast) var(--ease-standard),
-    background var(--duration-fast) var(--ease-standard);
 }
 
-.copyBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--hud-text-primary);
+.copyGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transform: scale(0.95);
+  transition:
+    transform 240ms var(--motion-ease-emerge),
+    color 200ms var(--motion-ease-standard),
+    text-shadow 220ms var(--motion-ease-standard);
+}
+
+.copyBtn:hover .copyGlyph,
+.copyBtn:focus-visible .copyGlyph {
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.16);
+  text-shadow: 0 0 10px rgba(210, 232, 255, 0.65);
 }
 
 .text {
@@ -192,6 +272,13 @@
   color: var(--hud-text-primary);
   white-space: pre-line;
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
+  transition: text-shadow 240ms var(--motion-ease-standard);
+}
+
+.arcEntry:hover .text {
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 16px rgba(220, 235, 255, 0.22);
 }
 
 .arcEntry[data-role="user"] .text {
@@ -288,5 +375,17 @@
 @media (prefers-reduced-motion: reduce) {
   .thinkingDot {
     animation: none !important;
+  }
+
+  .headerMeta,
+  .arcHeader:hover .headerMeta,
+  .entrySurface,
+  .arcEntry:hover .entrySurface,
+  .arcEntry:focus-within .entrySurface,
+  .collapseGlyph,
+  .collapseBtn:hover .collapseGlyph,
+  .copyGlyph,
+  .copyBtn:hover .copyGlyph {
+    transform: none !important;
   }
 }

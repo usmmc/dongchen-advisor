@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { TASSEL_SILVER_ART } from '../assets/art';
 import {
   mountWakeRippleOverlay,
   type WakeOverlayController
 } from '../assets/motion/wakeRipple';
+import type { DockSide } from '../lib/arcGeometry';
 import { mountGlobe, type GlobeController } from '../lib/globeEngine';
 import type { AssistantState } from '../types/dongchen';
 import { VolumeIcon } from './Icons';
@@ -10,11 +12,15 @@ import styles from './GlobeCore.module.css';
 
 interface GlobeCoreProps {
   state: AssistantState;
-  /** 球心视口坐标与舞台尺寸（由 arcGeometry 统一计算，保证与三段圆弧同心） */
+  /** 居中态球心视口坐标与舞台尺寸（由 arcGeometry 统一计算） */
   cx: number;
   cy: number;
   stageSize: number;
   globeRadius: number;
+  /** 半屏贴边态：点击选项后迅速放大并贴靠被点击按钮所在一侧，仅露出一半饱满球体 */
+  dockSide?: DockSide | null;
+  dockCx?: number;
+  dockScale?: number;
   /** 每次递增触发一次地球仪方块唤醒涟漪 */
   wakeSignal?: number;
   /** 是否在地球仪表面显示一次性「唤醒东辰」音频解锁悬浮提示 */
@@ -39,6 +45,9 @@ export function GlobeCore({
   cy,
   stageSize,
   globeRadius,
+  dockSide = null,
+  dockCx,
+  dockScale = 1,
   wakeSignal = 0,
   showWakePrompt = false,
   wakeBlocked = false,
@@ -85,6 +94,10 @@ export function GlobeCore({
   }, [state]);
 
   useEffect(() => {
+    controllerRef.current?.setDocked(dockSide !== null);
+  }, [dockSide]);
+
+  useEffect(() => {
     if (wakeSignal > 0) {
       controllerRef.current?.triggerWakeRipple();
       rippleRef.current?.trigger();
@@ -93,24 +106,43 @@ export function GlobeCore({
 
   const info = STATE_COPY[state];
   const promptOffsetY = Math.round(globeRadius * 0.44);
+  const isDocked = dockSide !== null;
+  const activeCx = isDocked && typeof dockCx === 'number' ? dockCx : cx;
+  const activeScale = isDocked ? dockScale : 1;
 
   return (
     <section
       className={styles.stageRoot}
       data-state={state}
+      data-docked={isDocked}
+      data-dock-side={dockSide ?? 'center'}
       aria-label={`东辰核心状态：${info.label}`}
     >
       <div
         className={styles.stage}
         ref={stageRef}
         style={{
-          left: `${cx}px`,
+          left: `${activeCx}px`,
           top: `${cy}px`,
           width: `${stageSize}px`,
-          height: `${stageSize}px`
+          height: `${stageSize}px`,
+          transform: `translate(-50%, -50%) scale(${activeScale})`
         }}
       >
         <div className={styles.ambientHalo} aria-hidden="true" />
+        {/* Nano Banana 高清「流苏白银」环绕星环微晕（半屏贴边放大时同步缩放） */}
+        <div className={styles.silverAuraRing} aria-hidden="true">
+          <img
+            src={TASSEL_SILVER_ART.arcSilverRim}
+            alt=""
+            className={styles.auraArcTop}
+          />
+          <img
+            src={TASSEL_SILVER_ART.arcSilverRim}
+            alt=""
+            className={styles.auraArcBottom}
+          />
+        </div>
         <canvas
           ref={canvasRef}
           className={styles.canvas}
@@ -123,7 +155,7 @@ export function GlobeCore({
           aria-hidden="true"
         />
 
-        {showWakePrompt && onWakeClick && (
+        {!isDocked && showWakePrompt && onWakeClick && (
           <div
             className={styles.wakeOverlay}
             style={{ transform: `translate(-50%, ${promptOffsetY}px)` }}

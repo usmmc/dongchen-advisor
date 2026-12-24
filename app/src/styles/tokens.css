@@ -1,17 +1,16 @@
 /*
- * 东辰 · 私人生活顾问 — 环绕地球仪圆弧布局语义设计 Token
+ * 东辰 · 私人生活顾问 — 「流苏白银」环绕地球仪与半屏神经网络语义设计 Token
  * 遵循：
- * - 打开直达深色主界面（取消浅色欢迎页）
- * - 全界面无边框、无选项卡、无框，文字漂浮沿圆弧排布
- * - 无障碍硬底线：所有前景色/背景色对比度 ≥ 4.5:1（WCAG AA），焦点环清晰保留
- * - 零外部 CDN 字体依赖：系统字体栈与等宽遥测字体栈
- * - Liquid Glass 克制原则：backdrop-filter 仅用于按需浮动抽屉、主动提醒与球面唤醒提示，不用于正文对话流
+ * - 零外部 CDN 字体依赖：采用本机已装高级系统字体栈（Noto Serif / FangSong 展示字 + Noto Sans SC / DengXian 正文字 + Bahnschrift / Consolas 等宽仪数）
+ * - 全界面无边框、无卡片框、无隐形椭圆按钮，纯文字配合 Nano Banana 流苏白银高清资产构成层级
+ * - 无障碍硬底线：所有前景色/背景色对比度 ≥ 4.5:1（WCAG AA，目标 ≥ 7:1），焦点反馈清晰可见
  */
 
 :root {
-  /* 字体栈（零外部 CDN） */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: "SF Mono", "Cascadia Mono", "Consolas", ui-monospace, Menlo, monospace;
+  /* 全新字体栈（零外部 CDN，全本机字体直出） */
+  --font-display: "Noto Serif", "Songti SC", "STSong", "FangSong", "Noto Sans SC", Georgia, serif;
+  --font-sans: "Noto Sans SC", "DengXian", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --font-mono: "Bahnschrift", "Cascadia Mono", "Consolas", ui-monospace, Menlo, monospace;
 
   /* 间距标尺（Skill suggestion: 4/8/12/16/20/24/32px） */
   --space-1: 4px;
@@ -22,19 +21,21 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* 圆角体系 */
+  /* 圆角体系（仅用于极少数按需轻通知/进度丝） */
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
   --radius-xl: 26px;
   --radius-pill: 999px;
 
-  /* 兼容既有变量的动效别名（源定义位于 assets/motion/motion.css） */
+  /* 动效曲线与时长别名 */
   --ease-standard: var(--motion-ease-standard, cubic-bezier(0.32, 0.72, 0, 1));
+  --ease-dock: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-fast: var(--motion-duration-micro, 160ms);
   --duration-normal: var(--motion-duration-panel-in, 320ms);
+  --duration-dock: 520ms;
 
-  /* ===== 深色主界面 HUD 语义色阶（圆弧漂浮排版 + 无障碍高对比度） ===== */
+  /* ===== 深空玄墨 + 流苏白银语义色阶（高对比无障碍底线） ===== */
   --hud-bg: #080a0f;
   --hud-surface: #11151e;
   --hud-surface-elevated: #171d29;
@@ -44,17 +45,24 @@
 
   --hud-shadow-float: 0 20px 54px rgba(0, 0, 0, 0.56), 0 4px 16px rgba(0, 0, 0, 0.32);
   --hud-shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.42);
-  --hud-glow-silver: 0 0 14px rgba(220, 232, 248, 0.48);
-  --hud-glow-accent: 0 0 22px rgba(104, 176, 255, 0.28);
+  --hud-glow-silver: 0 0 14px rgba(226, 238, 255, 0.55);
+  --hud-glow-accent: 0 0 22px rgba(104, 176, 255, 0.32);
   --hud-glow-speak: 0 0 26px rgba(88, 220, 178, 0.28);
   --hud-glow-listen: 0 0 26px rgba(108, 181, 255, 0.30);
   --hud-glow-think: 0 0 26px rgba(240, 182, 92, 0.26);
 
-  /* 漂浮文字对比度（全部对 #080a0f 与 #11151e 远超 4.5:1） */
+  /* 神经网络枝干与流苏白银丝线色 */
+  --hud-neural-line: rgba(222, 234, 252, 0.34);
+  --hud-neural-line-bright: rgba(238, 246, 255, 0.68);
+  --hud-neural-line-sub: rgba(206, 222, 246, 0.22);
+
+  /* 漂浮文字对比度（全部对 #080a0f 远超 4.5:1，均 ≥ 8.3:1） */
   --hud-text-primary: #f2f5fa;
-  --hud-text-secondary: #c1cbe0;
-  --hud-text-muted: #98a6be;
-  --hud-silver-arc: #dce6f5;
+  --hud-text-secondary: #c4d0e3;
+  --hud-text-muted: #a6b4cc;
+  --hud-silver-arc: #e2ecfa;
+  --hud-glyph-bloom: #ffffff;
+  --hud-accent-bright: #c8e4ff;
 
   --hud-accent: #73baff;
   --hud-accent-fill: #1766d6;
@@ -83,6 +91,7 @@
     --hud-text-muted: #bdc9de;
     --hud-glass: #12161e;
     --hud-glass-strong: #12161e;
+    --hud-neural-line: rgba(228, 238, 255, 0.56);
   }
 }
 

@@ -1,14 +1,15 @@
 /*
- * 阶段 3 对话内结构化卡片样式
- * 严格遵循无边框（border: 0）+ 非毛玻璃内容层（无 backdrop-filter）+ WCAG AA ≥ 4.5:1 对比度
+ * 阶段 3 对话与任务结构化信息样式（流苏白银 · 无框仅文字美学统一版）
+ * - 彻底无框、无椭圆胶囊、无背景盒，采用发光银丝导引 + 纯文字层级
+ * - 全部文字对 #080a0f 满足 WCAG AA ≥ 4.5:1
  */
 
 .cardGroup {
   margin-top: 8px;
-  padding-left: 11px;
+  padding-left: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   position: relative;
 }
 
@@ -16,23 +17,22 @@
   content: "";
   position: absolute;
   left: 0;
-  top: 3px;
-  bottom: 3px;
-  width: 2px;
-  border-radius: 2px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
   background: linear-gradient(
     to bottom,
-    rgba(220, 230, 245, 0.45),
+    rgba(232, 242, 255, 0.56),
     rgba(115, 186, 255, 0.14)
   );
 }
 
 .card {
-  padding: 9px 12px;
-  border-radius: var(--radius-md);
+  padding: 4px 0 6px;
+  border-radius: 0;
   border: 0;
-  background: rgba(17, 21, 30, 0.88);
-  box-shadow: var(--hud-shadow-soft);
+  background: transparent;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -49,13 +49,14 @@
 .cardTitleRow {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
 .cardTitle {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--hud-text-primary);
 }
 
@@ -70,45 +71,43 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  padding: 0 2px;
+  border-radius: 0;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  background: var(--hud-surface-elevated);
+  letter-spacing: 0.05em;
+  background: transparent;
   color: var(--hud-text-secondary);
 }
 
 .pillOk {
-  background: var(--hud-ok-bg);
   color: var(--hud-ok);
 }
 
 .pillWarn {
-  background: var(--hud-think-bg);
   color: var(--hud-think);
 }
 
 .pillDanger {
-  background: var(--hud-danger-bg);
   color: var(--hud-danger);
 }
 
 .pillAccent {
-  background: var(--hud-accent-soft);
   color: var(--hud-accent);
 }
 
 .cardDesc {
   margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--hud-text-secondary);
 }
 
 .cardSub {
   margin: 0;
   font-size: 11.5px;
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--hud-text-muted);
 }
 
@@ -117,7 +116,7 @@
   flex-direction: column;
   gap: 2px;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .pros {
@@ -132,7 +131,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 12px;
   margin-top: 2px;
 }
 
@@ -141,45 +140,57 @@
   align-items: center;
   gap: 4px;
   min-height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
+  padding: 0 2px;
+  border-radius: 0;
   border: 0;
-  background: var(--hud-surface-elevated);
+  background: transparent;
   color: var(--hud-accent);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.04em;
   text-decoration: none;
-  transition: background var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard),
+    transform 220ms var(--ease-dock);
 }
 
 .linkBtn:hover {
-  background: var(--hud-surface-hover);
-  color: var(--hud-text-primary);
+  color: var(--hud-accent-bright);
+  transform: scale(1.06);
+  text-shadow: 0 0 10px rgba(168, 214, 255, 0.7);
 }
 
 .disclaimer {
   margin: 2px 0 0;
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--hud-text-muted);
 }
 
-/* 健康卡片迷你进度 */
 .healthGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 10px;
   margin-top: 2px;
 }
 
 .healthStat {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--hud-surface-elevated);
+  padding: 2px 0 2px 10px;
+  border-radius: 0;
+  background: transparent;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.healthStat::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: rgba(220, 234, 252, 0.3);
 }
 
 .healthStatLabel {
@@ -189,21 +200,33 @@
 
 .healthStatVal {
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--hud-text-primary);
 }
 
-/* ===== 记忆新增提示条 ===== */
+/* ===== 记忆新增提示条（无框纯文字 + 左侧冰蓝微丝） ===== */
 .memoryNotice {
   margin-top: 8px;
-  padding: 8px 11px;
-  border-radius: var(--radius-md);
+  padding: 4px 0 4px 12px;
+  border-radius: 0;
   border: 0;
-  background: rgba(19, 37, 62, 0.86);
+  background: transparent;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.memoryNotice::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 1.5px;
+  background: var(--hud-accent);
+  box-shadow: 0 0 8px rgba(115, 186, 255, 0.6);
 }
 
 .memoryNoticeHead {
@@ -211,7 +234,8 @@
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   color: var(--hud-accent);
 }
 
@@ -248,32 +272,45 @@
   align-items: center;
   gap: 4px;
   min-height: 28px;
-  padding: 0 9px;
-  border-radius: var(--radius-pill);
+  padding: 0 4px;
+  border-radius: 0;
   border: 0;
-  background: var(--hud-surface-elevated);
+  background: transparent;
   color: var(--hud-text-secondary);
   font-size: 11.5px;
   font-weight: 600;
   flex-shrink: 0;
+  transition: color 200ms var(--ease-standard), transform 220ms var(--ease-dock);
 }
 
 .undoBtn:hover:not(:disabled) {
-  background: var(--hud-surface-hover);
-  color: var(--hud-text-primary);
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.08);
 }
 
-/* ===== 办事任务确认与进度卡片 ===== */
+/* ===== 办事任务确认与进度区（无框纯文字 + 左侧银蓝脉冲丝） ===== */
 .taskCard {
   margin-top: 8px;
-  padding: 11px 13px;
-  border-radius: var(--radius-md);
+  padding: 6px 0 6px 14px;
+  border-radius: 0;
   border: 0;
-  background: rgba(23, 29, 41, 0.94);
-  box-shadow: var(--hud-shadow-soft);
+  background: transparent;
+  box-shadow: none;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.taskCard::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 1.5px;
+  background: linear-gradient(to bottom, var(--hud-accent), rgba(226, 238, 255, 0.2));
+  box-shadow: 0 0 10px rgba(115, 186, 255, 0.5);
 }
 
 .taskTop {
@@ -288,15 +325,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--hud-text-primary);
 }
 
 .taskSummary {
   margin: 0;
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--hud-text-primary);
   word-break: break-word;
 }
@@ -305,71 +342,78 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   font-size: 11.5px;
-  color: var(--hud-text-secondary);
+  color: var(--hud-text-muted);
 }
 
 .taskActions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 14px;
   margin-top: 2px;
 }
 
-.btnPrimary {
+.btnPrimary,
+.btnSecondary,
+.btnDanger {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 30px;
-  padding: 0 13px;
-  border-radius: var(--radius-pill);
+  min-height: 28px;
+  padding: 2px 4px;
+  border-radius: 0;
   border: 0;
-  background: var(--hud-accent-fill);
-  color: var(--hud-on-accent);
-  font-size: 12px;
+  background: transparent;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  transition:
+    color 200ms var(--ease-standard),
+    transform 240ms var(--ease-dock),
+    text-shadow 220ms var(--ease-standard);
+}
+
+.btnPrimary {
+  color: var(--hud-accent);
+}
+
+.btnPrimary::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--hud-accent), transparent);
 }
 
 .btnPrimary:hover:not(:disabled) {
-  background: var(--hud-accent-fill-hover);
+  color: var(--hud-accent-bright);
+  transform: scale(1.08);
+  text-shadow: 0 0 12px rgba(168, 214, 255, 0.85);
 }
 
 .btnSecondary {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 0;
-  background: var(--hud-surface-hover);
-  color: var(--hud-text-primary);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--hud-text-secondary);
 }
 
 .btnSecondary:hover:not(:disabled) {
-  background: #2b364b;
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.08);
+  text-shadow: 0 0 12px rgba(232, 242, 255, 0.72);
 }
 
 .btnDanger {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 0;
-  background: var(--hud-danger-bg);
   color: var(--hud-danger);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .btnDanger:hover:not(:disabled) {
-  background: #461e24;
+  color: #ffb3b8;
+  transform: scale(1.08);
+  text-shadow: 0 0 12px rgba(255, 130, 137, 0.72);
 }
 
 .taskProgressNote {
@@ -380,12 +424,12 @@
 
 .taskResult {
   margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--hud-surface);
+  padding: 4px 0 4px 12px;
+  border-radius: 0;
+  background: transparent;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  line-height: 1.48;
+  line-height: 1.5;
   color: var(--hud-text-secondary);
   white-space: pre-wrap;
   word-break: break-word;

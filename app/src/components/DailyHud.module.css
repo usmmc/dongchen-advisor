@@ -1,10 +1,8 @@
 /*
- * 东辰 · 环绕地球仪三段圆弧布局主样式表
- * - 全界面文字漂浮、无边框、无选项卡、无底框
- * - 上半弧（外圈遥测 + 内圈入口 + 发光银线与星标隔离装饰）
- * - 右半弧（ChatPanel 错落漂浮流）
- * - 下半弧（状态微弧 + 漂浮字幕 + 向上承托快捷胶囊弧 + 底部输入弧组）
- * - 左半边完全留空（0 元素占位）
+ * 东辰 · 「流苏白银」四向圆弧 + 半屏巨球贴边展开美学主样式表
+ * - 居中态：Nano Banana 高清流苏白银四向弧线与星芒节点 + 纯文字近球缩进/悬浮离球放大（零椭圆按钮）
+ * - 半屏展开态（data-docked="true"）：2.5D 地球仪迅速放大并贴靠被点击按钮一侧边缘仅露半圆，
+ *   所有其余 HUD 文字优雅消失，按钮浮现于露出半球表面，对面整块空白展开无框纯文字神经网络分支侧边栏
  */
 
 .hud {
@@ -16,14 +14,51 @@
   position: relative;
 }
 
-/* 同心圆弧银线与发光星标装饰层 */
+/* Nano Banana 高清流苏白银四向弧线与星芒装饰层 */
+.hdArcLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  transition: opacity 260ms var(--ease-standard), transform 340ms var(--ease-dock);
+}
+
+.hdArcImg {
+  position: absolute;
+  height: auto;
+  object-fit: contain;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 8px rgba(218, 234, 255, 0.34));
+  pointer-events: none;
+}
+
+.hdArcBottom {
+  opacity: 0.56;
+}
+
+.hdArcSide {
+  opacity: 0.78;
+}
+
+.hdZenithStar {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px rgba(226, 240, 255, 0.68));
+  pointer-events: none;
+}
+
+/* 极简动态响应 SVG 层（状态变色微弧 + 输入框聚焦弧丝） */
 .arcDecoSvg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 8;
+  z-index: 9;
+  transition: opacity 240ms var(--ease-standard);
 }
 
 .lowerStateArcStroke {
@@ -43,13 +78,167 @@
   color: var(--hud-speak);
 }
 
-/* ===== 上半弧与下半弧通用悬浮轨道 ===== */
+/* ===== 上、左、下三层悬浮轨道 ===== */
 .topArcLayer,
+.leftArcLayer,
 .bottomArcLayer {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 20;
+  transition: opacity 240ms var(--ease-standard), transform 320ms var(--ease-dock);
+}
+
+/* 半屏贴边展开态：除露出半球表面的选项与空白区侧边栏外，其余全部文字与居中弧线平滑消失 */
+.hud[data-docked="true"] .topArcLayer,
+.hud[data-docked="true"] .leftArcLayer,
+.hud[data-docked="true"] .bottomArcLayer,
+.hud[data-docked="true"] .hdArcLayer,
+.hud[data-docked="true"] .arcDecoSvg {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.96);
+}
+
+.hud[data-docked="true"] .topArcLayer *,
+.hud[data-docked="true"] .leftArcLayer *,
+.hud[data-docked="true"] .bottomArcLayer * {
+  pointer-events: none !important;
+}
+
+/* ===== 半屏贴边态：巨球外缘高清流苏白银弧光 + 露出半球表面悬浮纯文字选项 ===== */
+.dockedGiantRim {
+  position: absolute;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 10;
+  opacity: 0.82;
+  filter: drop-shadow(0 0 12px rgba(218, 234, 255, 0.42));
+  animation: dcFadeInRim 460ms var(--ease-dock) both;
+}
+
+@keyframes dcFadeInRim {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.76;
+  }
+}
+
+.halfGlobeNav {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  animation: dcHalfNavIn 420ms var(--ease-dock) both;
+}
+
+@keyframes dcHalfNavIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.halfGlobeItem {
+  position: absolute;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.halfGlobeBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-silver-arc);
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  /* 多层深空晕影保障文字在亮灰度地球方块上同样拥有极高对比度与可读性 */
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 26px rgba(4, 6, 10, 0.96),
+    0 0 12px rgba(220, 234, 255, 0.32);
+  transition: color 220ms var(--ease-standard);
+}
+
+.halfGlobeBtn[data-role="return"] {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--hud-text-secondary);
+}
+
+.halfGlobeGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transform: scale(0.95);
+  transition:
+    transform 300ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard),
+    filter 260ms var(--ease-standard);
+  will-change: transform;
+}
+
+.halfGlobeStar {
+  width: 24px;
+  height: 24px;
+  margin: -4px -2px -4px -6px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 8px rgba(226, 240, 255, 0.72));
+  flex-shrink: 0;
+}
+
+.halfGlobeBtn[data-active="true"] {
+  color: var(--hud-glyph-bloom);
+}
+
+.halfGlobeBtn[data-active="true"] .halfGlobeGlyph {
+  transform: scale(1.1);
+  text-shadow:
+    0 2px 16px rgba(4, 6, 10, 0.98),
+    0 0 28px rgba(4, 6, 10, 0.95),
+    0 0 16px rgba(232, 244, 255, 0.85),
+    0 0 32px rgba(115, 186, 255, 0.5);
+}
+
+.halfGlobeBtn:hover,
+.halfGlobeBtn:focus-visible {
+  background: transparent;
+  color: var(--hud-glyph-bloom);
+}
+
+.halfGlobeBtn:hover .halfGlobeGlyph,
+.halfGlobeBtn:focus-visible .halfGlobeGlyph {
+  transform: scale(1.24);
+  text-shadow:
+    0 2px 16px rgba(4, 6, 10, 0.98),
+    0 0 30px rgba(4, 6, 10, 0.95),
+    0 0 18px rgba(240, 248, 255, 0.92),
+    0 0 36px rgba(115, 186, 255, 0.56);
+  filter: drop-shadow(0 0 10px rgba(186, 222, 255, 0.55));
+}
+
+.halfGlobeBtn:active .halfGlobeGlyph {
+  transform: scale(1.14);
 }
 
 .arcTrack {
@@ -65,28 +254,56 @@
   transform-origin: center center;
 }
 
-/* 上半弧外圈：品牌、时钟、天气、遥测、后端状态（纯漂浮文字，无边框无框） */
+/* ===== 上半弧外圈：品牌、时钟、天气、遥测、后端状态 ===== */
+.arcTelHoverable {
+  cursor: default;
+  padding: 5px 4px;
+}
+
+.topTelGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: translate3d(0, 4px, 0) scale(0.94);
+  transform-origin: center bottom;
+  transition:
+    transform 280ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard);
+  will-change: transform;
+}
+
+.arcTelHoverable:hover .topTelGlyph {
+  transform: translate3d(0, -4px, 0) scale(1.13);
+  color: var(--hud-glyph-bloom);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(226, 238, 255, 0.65);
+}
+
 .brandTitle {
   font-family: var(--font-mono);
   font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--hud-text-primary);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--hud-silver-arc);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
 
 .clock {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
-  color: var(--hud-silver-arc);
+  color: var(--hud-text-primary);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
 
 .weatherText {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   color: var(--hud-text-secondary);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
@@ -95,24 +312,23 @@
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
+  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
-  color: var(--hud-text-secondary);
+  color: var(--hud-text-muted);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
 
 .connStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.05em;
   color: var(--hud-text-secondary);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
 
 .statusDot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
@@ -132,71 +348,190 @@
   color: var(--hud-accent);
 }
 
-/* 上半弧内圈：无边框无选项卡漂浮入口（选中态纯靠亮度差与下方微光点） */
-.arcNavBtn {
+/* ===== 上半弧内圈：纯粹文字作为按钮（零椭圆、零胶囊、零背景） ===== */
+.arcNavBtn,
+.silentNavBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  min-width: 28px;
+  padding: 4px 5px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.96);
+  transition: color 220ms var(--ease-standard);
+}
+
+.silentNavBtn {
+  color: var(--hud-think);
+}
+
+.topTextGlyph {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 28px;
-  min-width: 28px;
-  padding: 0 9px;
-  border-radius: var(--radius-pill);
-  border: 0;
-  background: transparent;
-  color: var(--hud-text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.94);
+  transform: translate3d(0, 6px, 0) scale(0.9);
+  transform-origin: center bottom;
   transition:
-    color var(--duration-fast) var(--ease-standard),
-    background var(--duration-fast) var(--ease-standard);
+    transform 300ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard),
+    filter 260ms var(--ease-standard);
+  will-change: transform;
 }
 
-.arcNavBtn:hover {
+.arcNavBtn[data-active="true"],
+.silentNavBtn[data-active="true"] {
   color: var(--hud-text-primary);
-  background: rgba(255, 255, 255, 0.06);
+  font-weight: 600;
 }
 
-.arcNavBtn[data-active="true"] {
-  color: var(--hud-text-primary);
+.arcNavBtn[data-active="true"] .topTextGlyph,
+.silentNavBtn[data-active="true"] .topTextGlyph {
+  transform: translate3d(0, -1px, 0) scale(1.03);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 12px rgba(210, 228, 255, 0.42);
 }
 
-.arcNavBtn[data-active="true"]::after {
+/* 选中态下方高清 Nano Banana 星芒节点（真透明 RGBA PNG） */
+.arcNavBtn[data-active="true"] .topTextGlyph::after,
+.silentNavBtn[data-active="true"] .topTextGlyph::after {
   content: "";
   position: absolute;
-  bottom: 1px;
+  bottom: -14px;
   left: 50%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
   transform: translateX(-50%);
-  background: var(--hud-accent);
-  box-shadow: 0 0 8px var(--hud-accent);
+  background: url('../assets/art/star-node-hd.png') center / contain no-repeat;
+  filter: drop-shadow(0 0 6px rgba(210, 232, 255, 0.65));
+  pointer-events: none;
 }
 
-.silentNavBtn {
+.arcNavBtn:hover,
+.arcNavBtn:focus-visible,
+.silentNavBtn:hover,
+.silentNavBtn:focus-visible {
+  background: transparent;
+  color: var(--hud-glyph-bloom);
+}
+
+.arcNavBtn:hover .topTextGlyph,
+.arcNavBtn:focus-visible .topTextGlyph,
+.silentNavBtn:hover .topTextGlyph,
+.silentNavBtn:focus-visible .topTextGlyph {
+  transform: translate3d(0, -7px, 0) scale(1.24);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(232, 242, 255, 0.8),
+    0 0 28px rgba(115, 186, 255, 0.45);
+  filter: drop-shadow(0 0 8px rgba(180, 214, 255, 0.45));
+}
+
+.arcNavBtn:active .topTextGlyph,
+.silentNavBtn:active .topTextGlyph {
+  transform: translate3d(0, -4px, 0) scale(1.13);
+}
+
+/* ===== 左半弧：纯文字直达模块入口（近球缩进 ↔ 向左离球放大） ===== */
+.leftArcItem {
+  position: absolute;
+  pointer-events: auto;
+  white-space: nowrap;
+  transform-origin: right center;
+}
+
+.leftArcBtn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
+  justify-content: flex-end;
+  min-height: 30px;
+  min-width: 28px;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 0;
   background: transparent;
-  color: var(--hud-think);
-  font-size: 12px;
+  box-shadow: none;
+  color: var(--hud-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
+  transition: color 220ms var(--ease-standard);
+}
+
+.leftTextGlyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: translate3d(9px, 0, 0) scale(0.9);
+  transform-origin: right center;
+  transition:
+    transform 300ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard),
+    filter 260ms var(--ease-standard);
+  will-change: transform;
+}
+
+.leftArcBtn[data-active="true"] {
+  color: var(--hud-text-primary);
   font-weight: 600;
-  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.94);
-  transition: background var(--duration-fast) var(--ease-standard);
 }
 
-.silentNavBtn:hover,
-.silentNavBtn[data-active="true"] {
-  background: var(--hud-think-bg);
+.leftArcBtn[data-active="true"] .leftTextGlyph {
+  transform: translate3d(-2px, 0, 0) scale(1.04);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 12px rgba(210, 228, 255, 0.44);
 }
 
-/* ===== 自检异常项右上角悬浮提示（无边框，绝不占左半边） ===== */
+.leftArcBtn[data-active="true"] .leftTextGlyph::after {
+  content: "";
+  position: absolute;
+  right: -18px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: url('../assets/art/star-node-hd.png') center / contain no-repeat;
+  filter: drop-shadow(0 0 6px rgba(210, 232, 255, 0.65));
+  pointer-events: none;
+}
+
+.leftArcBtn:hover,
+.leftArcBtn:focus-visible {
+  background: transparent;
+  color: var(--hud-glyph-bloom);
+}
+
+.leftArcBtn:hover .leftTextGlyph,
+.leftArcBtn:focus-visible .leftTextGlyph {
+  transform: translate3d(-9px, 0, 0) scale(1.25);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(232, 242, 255, 0.8),
+    0 0 28px rgba(115, 186, 255, 0.45);
+  filter: drop-shadow(0 0 8px rgba(180, 214, 255, 0.45));
+}
+
+.leftArcBtn:active .leftTextGlyph {
+  transform: translate3d(-5px, 0, 0) scale(1.14);
+}
+
+/* ===== 自检异常项右上角悬浮提示 ===== */
 .anomalyFloat {
   position: fixed;
   top: 16px;
@@ -257,24 +592,24 @@
 
 .anomalyActionBtn {
   min-height: 28px;
-  padding: 0 9px;
-  border-radius: var(--radius-pill);
+  padding: 0 6px;
+  border-radius: 0;
   border: 0;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--hud-text-primary);
-  font-size: 11.5px;
+  background: transparent;
+  color: var(--hud-accent);
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .anomalyActionBtn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  color: var(--hud-accent-bright);
 }
 
 .anomalyCloseBtn {
   min-width: 28px;
   min-height: 28px;
-  border-radius: var(--radius-pill);
+  border-radius: 0;
   border: 0;
   background: transparent;
   color: var(--hud-text-muted);
@@ -282,115 +617,260 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .anomalyCloseBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--hud-text-primary);
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.16);
 }
 
-/* ===== 浮动侧边抽屉（功能/记忆/设置/静默提醒，按需浮现，无边框） ===== */
-.drawer {
+/* ===== 无框纯文字神经网络工作区（用于设置说明与静默提醒，与 DrawerPanel 视觉统一） ===== */
+.neuralWorkspace {
   position: fixed;
-  top: 74px;
-  right: 20px;
-  width: min(372px, calc(100vw - 32px));
-  z-index: 40;
-  padding: var(--space-5);
-  border-radius: var(--radius-xl);
+  top: 30px;
+  bottom: 28px;
+  z-index: 36;
+  background: transparent;
   border: 0;
-  background: var(--hud-glass-strong);
-  backdrop-filter: blur(24px) saturate(1.32);
-  -webkit-backdrop-filter: blur(24px) saturate(1.32);
-  box-shadow: var(--hud-shadow-float);
+  border-radius: 0;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  animation: dcDrawerEnter var(--motion-duration-panel-in) var(--motion-ease-standard) both;
+  gap: 18px;
+  animation: dcNeuralFadeIn 420ms var(--ease-dock) both;
 }
 
-.drawer[data-exiting="true"] {
-  animation: dcDrawerExit var(--motion-duration-panel-out) var(--motion-ease-exit) forwards;
+.neuralWorkspace[data-exiting="true"] {
+  animation: dcNeuralFadeOut 240ms var(--motion-ease-exit) forwards;
   pointer-events: none;
 }
 
-.drawerHeader {
+@keyframes dcNeuralFadeIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-20px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dcNeuralFadeOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+}
+
+.neuralTrunkArt {
+  position: absolute;
+  top: -12px;
+  bottom: -12px;
+  left: -58px;
+  width: min(320px, 42%);
+  height: calc(100% + 24px);
+  object-fit: cover;
+  object-position: left center;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.46;
+  filter: drop-shadow(0 0 10px rgba(210, 230, 255, 0.24));
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 18%,
+    #000 62%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 18%,
+    #000 62%,
+    transparent 100%
+  );
+}
+
+.neuralWorkspace[data-dock-side="right"] .neuralTrunkArt {
+  left: auto;
+  right: -58px;
+  transform: scaleX(-1);
+}
+
+.neuralSomaHeader {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+.neuralSomaRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 16px;
 }
 
-.drawerTitle {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
+.neuralSomaId {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.neuralSomaStar {
+  width: 42px;
+  height: 42px;
+  margin-left: -10px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px rgba(220, 236, 255, 0.65));
+  flex-shrink: 0;
+}
+
+.neuralEyebrow {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--hud-text-muted);
+}
+
+.neuralSomaTitle {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.16em;
   color: var(--hud-text-primary);
+  text-shadow:
+    0 2px 18px rgba(8, 10, 15, 0.98),
+    0 0 22px rgba(220, 235, 255, 0.34);
 }
 
-.drawerClose {
-  min-width: 28px;
-  min-height: 28px;
-  border-radius: var(--radius-pill);
+.neuralCloseBtn {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 0;
   background: transparent;
-  color: var(--hud-text-secondary);
+  color: var(--hud-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  flex-shrink: 0;
+}
+
+.neuralCloseGlyph {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  transform: scale(0.95);
+  transition: transform 260ms var(--ease-dock), color 200ms var(--ease-standard);
 }
 
-.drawerClose:hover {
-  background: var(--hud-surface-hover);
-  color: var(--hud-text-primary);
+.neuralCloseBtn:hover .neuralCloseGlyph,
+.neuralCloseBtn:focus-visible .neuralCloseGlyph {
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.16);
+  text-shadow: 0 0 14px rgba(232, 242, 255, 0.78);
 }
 
-.drawerIntro {
+.neuralIntro {
+  position: relative;
+  z-index: 2;
   margin: 0;
+  padding-left: 16px;
   font-size: 13px;
   color: var(--hud-text-secondary);
 }
 
-.drawerList {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--hud-text-primary);
-}
-
-.silentList {
+.neuralBranchList {
+  position: relative;
+  z-index: 2;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 6px 12px 24px 36px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  max-height: 320px;
+  gap: 20px;
   overflow-y: auto;
+  max-width: 760px;
 }
 
-.silentItem {
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--hud-surface);
-  border: 0;
+.neuralBranchList::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 0;
+  bottom: 16px;
+  width: 1.5px;
+  background: linear-gradient(
+    to bottom,
+    rgba(244, 249, 255, 0.85),
+    rgba(214, 230, 252, 0.35),
+    transparent
+  );
+  box-shadow: 0 0 10px rgba(214, 232, 255, 0.42);
+}
+
+.neuralBranchItem {
+  position: relative;
+  padding-left: 22px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.neuralBranchItem::before {
+  content: "";
+  position: absolute;
+  left: -24px;
+  top: -6px;
+  width: 26px;
+  height: 18px;
+  border-left: 1.2px solid rgba(226, 238, 255, 0.48);
+  border-bottom: 1.2px solid rgba(226, 238, 255, 0.52);
+  border-bottom-left-radius: 14px;
+}
+
+.neuralBranchItem::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 2px;
+  width: 20px;
+  height: 20px;
+  background: url('../assets/art/star-node-hd.png') center / contain no-repeat;
+  filter: drop-shadow(0 0 6px rgba(210, 232, 255, 0.55));
+}
+
+.neuralItemText {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--hud-text-primary);
+  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
 }
 
 .silentMeta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   font-size: 13px;
   color: var(--hud-text-secondary);
 }
 
 .silentMeta strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.08em;
   color: var(--hud-text-primary);
 }
 
@@ -398,35 +878,41 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 14px;
 }
 
 .silentBtnPrimary,
 .silentBtn {
   min-height: 28px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
+  padding: 2px 4px;
+  border-radius: 0;
   border: 0;
-  font-size: 12px;
+  background: transparent;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  transition: color 200ms var(--ease-standard), transform 240ms var(--ease-dock);
 }
 
 .silentBtnPrimary {
-  background: var(--hud-accent-fill);
-  color: var(--hud-on-accent);
+  color: var(--hud-accent);
+}
+
+.silentBtnPrimary:hover {
+  color: var(--hud-accent-bright);
+  transform: scale(1.08);
 }
 
 .silentBtn {
-  background: var(--hud-surface-elevated);
   color: var(--hud-text-secondary);
 }
 
 .silentBtn:hover {
-  background: var(--hud-surface-hover);
-  color: var(--hud-text-primary);
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.08);
 }
 
-/* ===== 下半弧：球底状态、漂浮字幕、圆弧快捷胶囊与输入弧组 ===== */
+/* ===== 下半弧：球底状态、漂浮字幕、纯文字快捷建议与纯文字输入弧组 ===== */
 .bottomStateRow {
   position: absolute;
   transform: translate(-50%, 0);
@@ -442,8 +928,8 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   color: var(--hud-silver-arc);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
@@ -467,11 +953,11 @@
 .voiceChannelMeta {
   font-size: 11.5px;
   font-weight: 500;
+  letter-spacing: 0.04em;
   color: var(--hud-text-muted);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
 }
 
-/* 居中下方漂浮实时字幕（无底框、无边框、水平易读） */
 .subtitleFloat {
   position: absolute;
   transform: translate(-50%, 0);
@@ -482,8 +968,9 @@
 .subtitleBody {
   margin: 0;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
   font-weight: 500;
+  letter-spacing: 0.04em;
   color: var(--hud-text-primary);
   text-shadow:
     0 2px 14px rgba(8, 10, 15, 0.98),
@@ -531,7 +1018,7 @@
 .inlineNoticeClose {
   min-width: 24px;
   min-height: 24px;
-  border-radius: var(--radius-pill);
+  border-radius: 0;
   border: 0;
   background: transparent;
   color: currentColor;
@@ -540,87 +1027,153 @@
   justify-content: center;
 }
 
-/* 快捷胶囊：沿下半弧 ∪ 形弯曲排布，漂浮无框无边 */
+/* 下半弧快捷建议：纯文字作为按钮 + 高清 Nano Banana 星芒前缀 */
 .quickArcBtn {
   position: absolute;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
+  justify-content: center;
+  min-height: 30px;
+  min-width: 28px;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--hud-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
   white-space: nowrap;
-  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.94);
+  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
+  transition: color 220ms var(--ease-standard);
+}
+
+.bottomTextGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate3d(0, -6px, 0) scale(0.9);
+  transform-origin: center top;
   transition:
-    color var(--duration-fast) var(--ease-standard),
-    background var(--duration-fast) var(--ease-standard);
+    transform 300ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard),
+    filter 260ms var(--ease-standard);
+  will-change: transform;
 }
 
-.quickArcBtn:hover:not(:disabled) {
-  color: var(--hud-text-primary);
-  background: rgba(255, 255, 255, 0.07);
+.quickStar {
+  width: 16px;
+  height: 16px;
+  margin-left: -3px;
+  object-fit: contain;
+  opacity: 0.78;
+  filter: drop-shadow(0 0 5px rgba(210, 232, 255, 0.45));
+  transition: opacity 220ms var(--ease-standard), transform 260ms var(--ease-dock);
 }
 
-.quickDot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--hud-silver-arc);
-  opacity: 0.72;
+.quickArcBtn:hover:not(:disabled),
+.quickArcBtn:focus-visible:not(:disabled) {
+  background: transparent;
+  color: var(--hud-glyph-bloom);
 }
 
-.quickArcBtn:hover:not(:disabled) .quickDot {
-  background: var(--hud-accent);
+.quickArcBtn:hover:not(:disabled) .bottomTextGlyph,
+.quickArcBtn:focus-visible:not(:disabled) .bottomTextGlyph {
+  transform: translate3d(0, 6px, 0) scale(1.24);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(232, 242, 255, 0.8),
+    0 0 28px rgba(115, 186, 255, 0.45);
+  filter: drop-shadow(0 0 8px rgba(180, 214, 255, 0.45));
+}
+
+.quickArcBtn:hover:not(:disabled) .quickStar,
+.quickArcBtn:focus-visible:not(:disabled) .quickStar {
   opacity: 1;
-  box-shadow: 0 0 8px var(--hud-accent);
+  transform: scale(1.24);
 }
 
-/* 底部输入弧组：左肩按住说话 + 居中无框输入框 + 右肩发送 */
+.quickArcBtn:active:not(:disabled) .bottomTextGlyph {
+  transform: translate3d(0, 3px, 0) scale(1.13);
+}
+
+/* 底部输入弧组：全纯文字交互，彻底无椭圆 */
 .voiceArcBtn {
   position: absolute;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 13px;
-  border-radius: var(--radius-pill);
+  justify-content: center;
+  min-height: 34px;
+  min-width: 32px;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--hud-text-secondary);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   white-space: nowrap;
-  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.94);
-  transition:
-    color var(--duration-fast) var(--ease-standard),
-    background var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
+  transition: color 220ms var(--ease-standard);
 }
 
-.voiceArcBtn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--hud-text-primary);
+.bottomActionGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: translate3d(0, -4px, 0) scale(0.93);
+  transform-origin: center top;
+  transition:
+    transform 300ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard),
+    filter 260ms var(--ease-standard);
+  will-change: transform;
+}
+
+.voiceArcBtn:hover:not(:disabled),
+.voiceArcBtn:focus-visible:not(:disabled) {
+  background: transparent;
+  color: var(--hud-glyph-bloom);
+}
+
+.voiceArcBtn:hover:not(:disabled) .bottomActionGlyph,
+.voiceArcBtn:focus-visible:not(:disabled) .bottomActionGlyph {
+  transform: translate3d(0, 4px, 0) scale(1.18);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(232, 242, 255, 0.8),
+    0 0 28px rgba(115, 186, 255, 0.45);
+  filter: drop-shadow(0 0 8px rgba(180, 214, 255, 0.45));
 }
 
 .voiceArcBtn[data-holding="true"] {
-  background: var(--hud-listen-bg);
+  background: transparent;
   color: var(--hud-listen);
-  box-shadow: var(--hud-glow-listen);
+}
+
+.voiceArcBtn[data-holding="true"] .bottomActionGlyph {
+  transform: translate3d(0, 4px, 0) scale(1.16);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 16px rgba(115, 186, 255, 0.9),
+    0 0 32px rgba(115, 186, 255, 0.52);
+  filter: drop-shadow(0 0 10px rgba(115, 186, 255, 0.65));
 }
 
 .kbd {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--hud-text-muted);
   margin-left: 2px;
+  letter-spacing: 0.04em;
 }
 
 .inputArcWrap {
@@ -634,19 +1187,24 @@
 .textInput {
   width: 100%;
   min-height: 36px;
-  padding: 4px 12px;
+  padding: 4px 10px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 0;
   background: transparent;
   color: var(--hud-text-primary);
   font-size: 13.5px;
+  letter-spacing: 0.04em;
   text-align: center;
-  text-shadow: 0 2px 10px rgba(8, 10, 15, 0.92);
-  transition: background var(--duration-fast) var(--ease-standard);
+  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
 }
 
-.textInput:focus {
-  background: rgba(255, 255, 255, 0.04);
+.textInput:focus,
+.textInput:focus-visible {
+  background: transparent;
+  outline: none;
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(168, 214, 255, 0.42);
 }
 
 .textInput::placeholder {
@@ -658,31 +1216,108 @@
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
   min-height: 34px;
-  padding: 0 15px;
-  border-radius: var(--radius-pill);
+  min-width: 36px;
+  padding: 4px 8px;
   border: 0;
-  background: var(--hud-accent-fill);
-  color: var(--hud-on-accent);
-  font-size: 12.5px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-accent);
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.12em;
   white-space: nowrap;
-  box-shadow: var(--hud-glow-accent);
-  transition:
-    background var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(115, 186, 255, 0.42);
+  transition: color 220ms var(--ease-standard);
 }
 
-.sendArcBtn:hover:not(:disabled) {
-  background: var(--hud-accent-fill-hover);
-  box-shadow: 0 0 26px rgba(115, 186, 255, 0.42);
+.sendTextGlyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: translate3d(0, -4px, 0) scale(0.95);
+  transform-origin: center top;
+  transition:
+    transform 300ms var(--ease-dock),
+    color 220ms var(--ease-standard),
+    text-shadow 260ms var(--ease-standard),
+    filter 260ms var(--ease-standard);
+  will-change: transform;
+}
+
+.sendArcBtn:not(:disabled) .sendTextGlyph::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--hud-accent), transparent);
+  opacity: 0.65;
+  transition: opacity 240ms var(--ease-standard);
+}
+
+.sendArcBtn:hover:not(:disabled),
+.sendArcBtn:focus-visible:not(:disabled) {
+  background: transparent;
+  color: var(--hud-accent-bright);
+}
+
+.sendArcBtn:hover:not(:disabled) .sendTextGlyph,
+.sendArcBtn:focus-visible:not(:disabled) .sendTextGlyph {
+  transform: translate3d(0, 4px, 0) scale(1.22);
+  text-shadow:
+    0 2px 14px rgba(8, 10, 15, 0.96),
+    0 0 16px rgba(180, 222, 255, 0.9),
+    0 0 32px rgba(115, 186, 255, 0.56);
+  filter: drop-shadow(0 0 10px rgba(115, 186, 255, 0.6));
+}
+
+.sendArcBtn:hover:not(:disabled) .sendTextGlyph::after,
+.sendArcBtn:focus-visible:not(:disabled) .sendTextGlyph::after {
+  opacity: 1;
+}
+
+.sendArcBtn:active:not(:disabled) .sendTextGlyph {
+  transform: translate3d(0, 2px, 0) scale(1.12);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .subtitleBody,
   .anomalyRow,
-  .drawer {
+  .neuralWorkspace,
+  .halfGlobeNav,
+  .dockedGiantRim {
     animation: none !important;
+  }
+
+  .topTelGlyph,
+  .topTextGlyph,
+  .leftTextGlyph,
+  .bottomTextGlyph,
+  .bottomActionGlyph,
+  .sendTextGlyph,
+  .halfGlobeGlyph,
+  .arcTelHoverable:hover .topTelGlyph,
+  .arcNavBtn:hover .topTextGlyph,
+  .arcNavBtn:focus-visible .topTextGlyph,
+  .silentNavBtn:hover .topTextGlyph,
+  .silentNavBtn:focus-visible .topTextGlyph,
+  .leftArcBtn:hover .leftTextGlyph,
+  .leftArcBtn:focus-visible .leftTextGlyph,
+  .quickArcBtn:hover:not(:disabled) .bottomTextGlyph,
+  .quickArcBtn:focus-visible:not(:disabled) .bottomTextGlyph,
+  .voiceArcBtn:hover:not(:disabled) .bottomActionGlyph,
+  .voiceArcBtn:focus-visible:not(:disabled) .bottomActionGlyph,
+  .sendArcBtn:hover:not(:disabled) .sendTextGlyph,
+  .sendArcBtn:focus-visible:not(:disabled) .sendTextGlyph,
+  .halfGlobeBtn:hover .halfGlobeGlyph,
+  .halfGlobeBtn:focus-visible .halfGlobeGlyph {
+    transform: none !important;
   }
 }

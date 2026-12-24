@@ -1,135 +1,281 @@
 /*
- * 右侧无边框渐进披露功能抽屉
- * - 严格位于右半区（right: 20px, width ≤ 440px），在 1024×700 与 1920×1080 均不侵入左半留空区
- * - 零边框（border: 0），仅在浮动抽屉本身使用 Liquid Glass 毛玻璃
+ * 半屏空白区 · 无框仅文字神经网络分支工作区
+ * - 完全无面板框、无毛玻璃矩形盒子、无描边、无阴影底板
+ * - 由 Nano Banana 高清「流苏白银」神经网络主干与星芒节点引领视觉，大标题向下生长出清晰的小标题分支树
  */
 
-.drawer {
+.workspace {
   position: fixed;
-  top: 68px;
-  right: 20px;
-  bottom: 20px;
-  width: min(440px, calc(100vw - 40px));
-  max-height: calc(100vh - 88px);
-  z-index: 42;
-  padding: 16px 16px 14px;
-  border-radius: var(--radius-xl);
+  top: 30px;
+  bottom: 28px;
+  z-index: 36;
+  background: transparent;
   border: 0;
-  background: var(--hud-glass-strong);
-  backdrop-filter: blur(24px) saturate(1.32);
-  -webkit-backdrop-filter: blur(24px) saturate(1.32);
-  box-shadow: var(--hud-shadow-float);
+  border-radius: 0;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  animation: dcDrawerEnter var(--motion-duration-panel-in) var(--motion-ease-standard) both;
+  gap: 18px;
+  overflow: visible;
+  animation: dcNeuralWorkspaceIn 440ms var(--ease-dock) both;
 }
 
-.drawer[data-exiting="true"] {
-  animation: dcDrawerExit var(--motion-duration-panel-out) var(--motion-ease-exit) forwards;
+.workspace[data-exiting="true"] {
+  animation: dcNeuralWorkspaceOut 240ms var(--motion-ease-exit) forwards;
   pointer-events: none;
 }
 
-.header {
+@keyframes dcNeuralWorkspaceIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dcNeuralWorkspaceOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+}
+
+.workspace[data-dock-side="right"] {
+  animation-name: dcNeuralWorkspaceInLeft;
+}
+
+.workspace[data-dock-side="right"][data-exiting="true"] {
+  animation-name: dcNeuralWorkspaceOutLeft;
+}
+
+@keyframes dcNeuralWorkspaceInLeft {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dcNeuralWorkspaceOutLeft {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+}
+
+/* Nano Banana 高清神经网络主干背景（自半屏巨球侧缘自然漫出） */
+.neuralTrunkArt {
+  position: absolute;
+  top: -12px;
+  bottom: -12px;
+  left: -58px;
+  width: min(320px, 42%);
+  height: calc(100% + 24px);
+  object-fit: cover;
+  object-position: left center;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.46;
+  filter: drop-shadow(0 0 10px rgba(210, 230, 255, 0.24));
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 16%,
+    #000 62%,
+    transparent 100%
+  ),
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      #000 10%,
+      #000 90%,
+      transparent 100%
+    );
+  mask-composite: intersect;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(0, 0, 0, 0.95) 18%,
+    rgba(0, 0, 0, 0.6) 64%,
+    transparent 100%
+  );
+}
+
+.workspace[data-dock-side="right"] .neuralTrunkArt {
+  left: auto;
+  right: -58px;
+  transform: scaleX(-1);
+}
+
+/* 大标题星核区 */
+.somaHeader {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-left: 4px;
+}
+
+.somaTitleRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 16px;
 }
 
-.titleGroup {
+.somaIdentity {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 
-.titleDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--hud-accent);
-  box-shadow: 0 0 10px var(--hud-accent);
+.somaStar {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px rgba(220, 236, 255, 0.65));
   flex-shrink: 0;
+  margin-left: -10px;
 }
 
-.title {
+.somaTextGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.somaEyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: var(--hud-text-muted);
+  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
+}
+
+.somaTitle {
   margin: 0;
-  font-size: 14px;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.25;
   color: var(--hud-text-primary);
+  text-shadow:
+    0 2px 18px rgba(8, 10, 15, 0.98),
+    0 0 22px rgba(220, 235, 255, 0.34);
 }
 
+/* 纯文字返回球心按钮（无框无胶囊） */
 .closeBtn {
-  min-width: 30px;
-  min-height: 30px;
-  border-radius: var(--radius-pill);
+  min-height: 32px;
+  min-width: 32px;
+  padding: 4px 6px;
   border: 0;
-  background: transparent;
-  color: var(--hud-text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
-}
-
-.closeBtn:hover {
-  background: var(--hud-surface-hover);
-  color: var(--hud-text-primary);
-}
-
-.tabBar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--hud-surface);
-  flex-shrink: 0;
-}
-
-.tabBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--hud-text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  flex-shrink: 0;
 }
 
-.tabBtn:hover {
-  color: var(--hud-text-primary);
-  background: rgba(255, 255, 255, 0.05);
+.closeGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: scale(0.95);
+  transition:
+    transform 260ms var(--ease-dock),
+    color 200ms var(--ease-standard),
+    text-shadow 240ms var(--ease-standard);
 }
 
-.tabBtn[data-active="true"] {
-  background: var(--hud-accent-fill);
-  color: var(--hud-on-accent);
+.closeBtn:hover .closeGlyph,
+.closeBtn:focus-visible .closeGlyph {
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.16);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 14px rgba(232, 242, 255, 0.78);
 }
 
+/* 大标题下方的流苏白银发光主丝线（连贯纤细不间断） */
+.somaFilamentWrap {
+  position: relative;
+  height: 2px;
+  width: min(560px, 100%);
+  margin-top: 2px;
+  overflow: visible;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(244, 249, 255, 0.85) 0%,
+    rgba(218, 234, 255, 0.56) 36%,
+    rgba(196, 220, 252, 0.22) 72%,
+    transparent 100%
+  );
+  box-shadow: 0 0 12px rgba(214, 232, 255, 0.45);
+}
+
+.somaFilamentArt {
+  display: none;
+}
+
+/* 滚动正文区域：留出清晰顶部/底部渐隐，保证整块空白空间通透呼吸 */
 .body {
+  position: relative;
+  z-index: 2;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 4px;
+  overflow-x: hidden;
+  padding: 6px 18px 28px 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 3%,
+    #000 94%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 3%,
+    #000 94%,
+    transparent 100%
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drawer {
+  .workspace {
     animation: none !important;
+  }
+
+  .closeGlyph,
+  .closeBtn:hover .closeGlyph {
+    transform: none !important;
   }
 }

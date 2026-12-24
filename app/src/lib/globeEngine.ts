@@ -70,6 +70,7 @@ export interface GlobePerformanceMetrics {
 
 export interface GlobeController {
   setState: (state: AssistantState) => void;
+  setDocked: (docked: boolean) => void;
   triggerWakeRipple: () => void;
   playBootHandoff: () => void;
   resetView: () => void;
@@ -451,7 +452,8 @@ const CORONA_FS = `
     float litSide = 0.28 + 0.72 * smoothstep(-0.35, 0.75, dot(n, uKeyLight));
     float backRim = 0.35 * smoothstep(0.10, 0.90, dot(n, rimLightDir));
     float lum = halo * (0.135 * litSide + 0.085 * backRim) * uCoronaBoost;
-    gl_FragColor = vec4(vec3(clamp(lum, 0.0, 0.68)), 1.0);
+    float c = clamp(lum, 0.0, 0.68);
+    gl_FragColor = vec4(vec3(c), c);
   }
 `;
 
@@ -793,12 +795,13 @@ export function mountGlobe(
   let viewW = Math.max(1, container.clientWidth);
   let viewH = Math.max(1, container.clientHeight);
   let resScale = 1.0;
+  let dockedBoost = 1.0;
   let rendererType: 'webgl' | '2d' = '2d';
 
   function syncCanvasSize() {
     viewW = Math.max(1, container.clientWidth);
     viewH = Math.max(1, container.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75) * resScale;
+    const dpr = Math.min((window.devicePixelRatio || 1) * dockedBoost, 2.5) * resScale;
     const w = Math.max(1, Math.round(viewW * dpr));
     const h = Math.max(1, Math.round(viewH * dpr));
     if (canvas.width !== w) canvas.width = w;
@@ -880,8 +883,8 @@ export function mountGlobe(
       [tileLoc.aAnim, 2, 60]
     ];
 
-    // Match HUD obsidian stage background (#080a0f) seamlessly
-    gl.clearColor(0.0314, 0.0392, 0.0588, 1);
+    // Transparent stage canvas so background left-to-right silk dust passes seamlessly behind the sphere
+    gl.clearColor(0, 0, 0, 0);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.CULL_FACE);
@@ -1029,15 +1032,14 @@ export function mountGlobe(
       computeRotationMatrix(state.yaw, state.pitch, state.roll);
       updateKeyLight(state.parallaxX, state.parallaxY);
 
-      ctx.fillStyle = '#080a0f';
-      ctx.fillRect(0, 0, w, h);
+      ctx.clearRect(0, 0, w, h);
 
       const coreGrad = ctx.createRadialGradient(cx0 - R * 0.35, cy0 - R * 0.35, R * 0.08, cx0, cy0, R * 1.04);
       coreGrad.addColorStop(0, '#181a20');
       coreGrad.addColorStop(0.76, '#0a0c11');
       coreGrad.addColorStop(0.94, '#1b1f29');
       coreGrad.addColorStop(0.985, '#2b3140');
-      coreGrad.addColorStop(1, '#080a0f');
+      coreGrad.addColorStop(1, 'rgba(8, 10, 15, 0)');
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
       ctx.arc(cx0, cy0, R * 1.04, 0, TAU);
@@ -1168,7 +1170,8 @@ export function mountGlobe(
     try {
       const gl = canvas.getContext('webgl', {
         antialias: false,
-        alpha: false,
+        alpha: true,
+        premultipliedAlpha: true,
         depth: true,
         stencil: false,
         preserveDrawingBuffer: false,
@@ -1585,6 +1588,13 @@ export function mountGlobe(
   return {
     setState(next: AssistantState) {
       assistantState = next;
+    },
+    setDocked(docked: boolean) {
+      const nextBoost = docked ? 1.85 : 1.0;
+      if (Math.abs(nextBoost - dockedBoost) > 0.01) {
+        dockedBoost = nextBoost;
+        syncCanvasSize();
+      }
     },
     triggerWakeRipple() {
       if (reducedMotion) return;
