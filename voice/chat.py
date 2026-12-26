@@ -17,7 +17,6 @@ from core import config, cost
 from memory.context import build_memory_context
 from memory.history import save_conversation
 from voice import tts
-from voice.memory_extractor import extract_and_store
 from voice.persona import ADDRESS, CHAT_VOICE_MAX_CHARS, DONGCHEN_SYSTEM_PROMPT
 from voice.scripts import spoken_summary
 
@@ -151,6 +150,10 @@ def memory_block(context: dict[str, Any]) -> str:
         for item in memories:
             label = CATEGORY_LABELS.get(item.get("category"), "事实")
             lines.append(f"- [{label}] {item.get('content')}")
+    dormant = context.get("dormant_chain") or []
+    if dormant:
+        lines.append("[历史演化参考·已失效，仅作因果/对比参考，勿当现状]")
+        lines.extend(f"- {item.get('content')}（现状：{item.get('superseded_by_content','')}）" for item in dormant)
     if not lines:
         return ""
     return "【先生的长期信息（内部参考，自然带出，不要罗列）】\n" + "\n".join(lines)
@@ -261,7 +264,8 @@ async def reply(
     session = str(session_id or DEFAULT_SESSION).strip() or DEFAULT_SESSION
     context = build_memory_context(text, session)
     try:
-        new_memories = extract_and_store(text)
+        from memory.neuro_engine import ingest_message_sync
+        new_memories = ingest_message_sync(text)
     except Exception:  # noqa: BLE001 - 记事失败不影响陪聊
         new_memories = []
     save_conversation(session, "user", text)
@@ -290,6 +294,13 @@ async def reply(
             with suppress(Exception):  # 记账失败不影响回复
                 cost.record("chat", tokens)
     save_conversation(session, "assistant", reply_text, voice_summary=voice_text)
+    try:
+        import asyncio
+
+        from memory.neuro_engine import enrich_message_async
+        asyncio.create_task(enrich_message_async(text, reply_text))
+    except RuntimeError:
+        pass
 
     intent = detect_intent(text)
     result: dict[str, Any] = {

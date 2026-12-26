@@ -1,11 +1,24 @@
 import {
   buildMockChatReply,
   createMockBriefing,
-  createMockHealth
+  createMockHealth,
+  createMockHealthSummary,
+  createMockMemories,
+  createMockNewsFeed,
+  createMockNewsSubscriptions,
+  createMockProfile,
+  createMockRemindersList,
+  createMockSettings,
+  createMockSysAdminApps,
+  createMockSysAdminJobs,
+  createMockTasksList
 } from '../mock/demoData';
 import type {
   ChatCardItem,
   ChatResponse,
+  CloudPushEvent,
+  CloudStatusResponse,
+  CloudUpdateCheckResponse,
   CostSummaryResponse,
   DailyBriefingResponse,
   FileApplyResponse,
@@ -15,11 +28,14 @@ import type {
   HealthDaySummary,
   HealthKind,
   HealthSummaryResponse,
+  IcsImportResponse,
   LifeRecommendCard,
   LifeRecommendResponse,
   MemoryCategory,
   MemoryExportPayload,
+  MemoryForestResponse,
   MemoryItem,
+  MemoryRecallResponse,
   NewsFeedItem,
   NewsFeedResponse,
   NewsSubscription,
@@ -27,7 +43,10 @@ import type {
   ReminderActionType,
   ReminderRule,
   RichChatCard,
+  SettingsPatchPayload,
+  SettingsPayload,
   ShoppingAdviseResponse,
+  SleepConsolidationResponse,
   SysAdminAppsResponse,
   SysAdminJob,
   SystemHealthResponse,
@@ -37,9 +56,15 @@ import type {
   UserProfile,
   VoiceAsrError,
   VoiceAsrSuccess,
+  VoiceCacheStats,
+  VoiceDispatcherSnapshot,
+  VoiceDispatchResponse,
+  VoiceDispatchScene,
   VoiceStatusResponse,
+  VoiceTestResponse,
   VoiceTtsResponse,
-  VoiceTtsScene
+  VoiceTtsScene,
+  VoiceWarmupResponse
 } from '../types/dongchen';
 
 export const API_BASE_URL =
@@ -168,6 +193,168 @@ export async function requestVoiceTts(
   });
 }
 
+/* ===== MiniMax 语音调度中心 API ===== */
+
+let demoVoiceMuted = false;
+
+export async function dispatchVoice(payload: {
+  lines: string | string[];
+  scene?: VoiceDispatchScene;
+  priority?: number;
+  interrupt?: boolean;
+  allow_cache?: boolean;
+  respect_dnd?: boolean;
+  source?: string;
+}): Promise<VoiceDispatchResponse> {
+  const list = (Array.isArray(payload.lines) ? payload.lines : [payload.lines])
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const scene = payload.scene ?? 'chat';
+
+  if (isDemoMode()) {
+    return {
+      job_id: `demo-voice-${Date.now()}`,
+      generation: 1,
+      scene,
+      priority: payload.priority ?? (scene === 'chat' ? 90 : 40),
+      interrupt: payload.interrupt ?? scene === 'chat',
+      muted: demoVoiceMuted,
+      suppressed: demoVoiceMuted,
+      reason: demoVoiceMuted ? 'muted' : null,
+      deduplicated: false,
+      status: demoVoiceMuted ? 'suppressed' : 'active',
+      items: list.map((line) => ({
+        status: 'ready',
+        text: line,
+        audio_url: null,
+        voice_id: 'male-qn-jingying',
+        speed: 1.0,
+        pitch: 0,
+        degraded: true,
+        fallback_text_only: true,
+        engine: 'text',
+        reason: '演示模式（?demo=1）字幕模拟播报'
+      })),
+      queue_depth: 0,
+      prefetch_inflight: 0
+    };
+  }
+
+  return fetchJson<VoiceDispatchResponse>('/api/voice/dispatch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      lines: list,
+      scene,
+      priority: payload.priority,
+      interrupt: payload.interrupt,
+      allow_cache: payload.allow_cache ?? true,
+      respect_dnd: payload.respect_dnd ?? false,
+      source: payload.source ?? 'frontend'
+    })
+  });
+}
+
+export async function completeVoiceJob(
+  jobId: string
+): Promise<{ active_job_id: string | null; queue_depth: number }> {
+  if (isDemoMode()) {
+    return { active_job_id: null, queue_depth: 0 };
+  }
+  return fetchJson<{ active_job_id: string | null; queue_depth: number }>(
+    `/api/voice/dispatch/${encodeURIComponent(jobId)}/complete`,
+    { method: 'POST' }
+  );
+}
+
+export async function cancelVoiceJobs(payload?: {
+  job_id?: string;
+  scene?: VoiceDispatchScene;
+}): Promise<{ cancelled_count: number; active_job_id: string | null; queue_depth: number }> {
+  if (isDemoMode()) {
+    return { cancelled_count: 0, active_job_id: null, queue_depth: 0 };
+  }
+  return fetchJson<{
+    cancelled_count: number;
+    active_job_id: string | null;
+    queue_depth: number;
+  }>('/api/voice/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {})
+  });
+}
+
+export async function setVoiceMuted(muted: boolean): Promise<{ muted: boolean }> {
+  if (isDemoMode()) {
+    demoVoiceMuted = muted;
+    return { muted };
+  }
+  return fetchJson<{ muted: boolean }>('/api/voice/mute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ muted })
+  });
+}
+
+export async function testVoiceConnection(
+  text = '先生，东辰语音通道已就绪。'
+): Promise<VoiceTestResponse> {
+  if (isDemoMode()) {
+    await sleep(220);
+    return {
+      ok: false,
+      latency_ms: 180,
+      endpoint: 'https://api.minimaxi.com/v1/t2a_v2',
+      model: 'speech-02-hd',
+      text,
+      scene: 'greeting',
+      voice_id: 'male-qn-jingying',
+      speed: 1.0,
+      pitch: 0,
+      hash: 'demo',
+      clipped: false,
+      audio_url: null,
+      cached: false,
+      chars_used: 0,
+      degraded: true,
+      fallback_text_only: true,
+      engine: 'text',
+      reason: '当前处于演示模式（?demo=1），请在桌面程序或本地后端接入 MiniMax API Key。'
+    };
+  }
+  return fetchJson<VoiceTestResponse>('/api/voice/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text })
+  });
+}
+
+export async function fetchVoiceDispatcher(): Promise<VoiceDispatcherSnapshot> {
+  if (isDemoMode()) {
+    return {
+      muted: demoVoiceMuted,
+      generation: 1,
+      active_job: null,
+      queued_jobs: [],
+      recent_jobs: [],
+      queue_depth: 0,
+      prefetch_inflight: 0,
+      stats: {
+        dispatched: 0,
+        cancelled: 0,
+        cache_hits: 0,
+        cache_misses: 0,
+        degraded: 0,
+        dedup_skipped: 0,
+        suppressed: 0
+      },
+      tts: await fetchVoiceStatus()
+    };
+  }
+  return fetchJson<VoiceDispatcherSnapshot>('/api/voice/dispatcher');
+}
+
 export type AsrUploadResult =
   | { ok: true; data: VoiceAsrSuccess }
   | { ok: false; error: VoiceAsrError; status: number };
@@ -223,7 +410,7 @@ export async function uploadVoiceAsr(
 /* ===== 提醒 CRUD ===== */
 
 export async function fetchReminders(): Promise<ReminderRule[]> {
-  if (isDemoMode()) return [];
+  if (isDemoMode()) return createMockRemindersList();
   return fetchJson<ReminderRule[]>('/api/reminders');
 }
 
@@ -284,13 +471,30 @@ export async function sendReminderAction(
 
 /* ===== 阶段 3：用户画像与长期记忆 ===== */
 
+let demoProfileCache: UserProfile | null = null;
+let demoMemoriesCache: MemoryItem[] | null = null;
+let demoNextMemId = 100;
+let demoHealthCache: HealthSummaryResponse | null = null;
+let demoNextHealthId = 1000;
+let demoNewsSubsCache: NewsSubscription[] | null = null;
+let demoNextSubId = 100;
+
 export async function fetchProfile(): Promise<UserProfile> {
+  if (isDemoMode()) {
+    if (!demoProfileCache) demoProfileCache = createMockProfile();
+    return { ...demoProfileCache };
+  }
   return fetchJson<UserProfile>('/api/profile');
 }
 
 export async function updateProfile(
   changes: Partial<UserProfile>
 ): Promise<UserProfile> {
+  if (isDemoMode()) {
+    if (!demoProfileCache) demoProfileCache = createMockProfile();
+    demoProfileCache = { ...demoProfileCache, ...changes };
+    return { ...demoProfileCache };
+  }
   return fetchJson<UserProfile>('/api/profile', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -302,6 +506,20 @@ export async function fetchMemories(params?: {
   category?: MemoryCategory | '';
   q?: string;
 }): Promise<MemoryItem[]> {
+  if (isDemoMode()) {
+    if (!demoMemoriesCache) demoMemoriesCache = createMockMemories();
+    let list = [...demoMemoriesCache];
+    if (params?.category) list = list.filter((m) => m.category === params.category);
+    if (params?.q?.trim()) {
+      const needle = params.q.trim().toLowerCase();
+      list = list.filter(
+        (m) =>
+          m.content.toLowerCase().includes(needle) ||
+          m.tags.some((t) => t.toLowerCase().includes(needle))
+      );
+    }
+    return list;
+  }
   const qs = new URLSearchParams();
   if (params?.category) qs.set('category', params.category);
   if (params?.q?.trim()) qs.set('q', params.q.trim());
@@ -316,6 +534,22 @@ export async function createMemory(payload: {
   importance?: number;
   source?: string;
 }): Promise<MemoryItem> {
+  if (isDemoMode()) {
+    if (!demoMemoriesCache) demoMemoriesCache = createMockMemories();
+    const now = new Date().toISOString();
+    const item: MemoryItem = {
+      id: ++demoNextMemId,
+      category: payload.category,
+      content: payload.content,
+      tags: payload.tags ?? [],
+      importance: payload.importance ?? 3,
+      source: payload.source ?? 'manual',
+      created_at: now,
+      updated_at: now
+    };
+    demoMemoriesCache = [item, ...demoMemoriesCache];
+    return item;
+  }
   return fetchJson<MemoryItem>('/api/memories', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -333,6 +567,16 @@ export async function updateMemory(
   id: number,
   changes: Partial<Pick<MemoryItem, 'category' | 'content' | 'tags' | 'importance'>>
 ): Promise<MemoryItem> {
+  if (isDemoMode()) {
+    if (!demoMemoriesCache) demoMemoriesCache = createMockMemories();
+    const now = new Date().toISOString();
+    demoMemoriesCache = demoMemoriesCache.map((m) =>
+      m.id === id ? { ...m, ...changes, updated_at: now } : m
+    );
+    const updated = demoMemoriesCache.find((m) => m.id === id);
+    if (!updated) throw new Error('记忆不存在');
+    return updated;
+  }
   return fetchJson<MemoryItem>(`/api/memories/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -341,14 +585,29 @@ export async function updateMemory(
 }
 
 export async function deleteMemory(id: number): Promise<void> {
+  if (isDemoMode()) {
+    if (!demoMemoriesCache) demoMemoriesCache = createMockMemories();
+    demoMemoriesCache = demoMemoriesCache.filter((m) => m.id !== id);
+    return;
+  }
   await fetchJson<void>(`/api/memories/${id}`, { method: 'DELETE' });
 }
 
 export async function clearAllMemories(): Promise<void> {
+  if (isDemoMode()) {
+    demoMemoriesCache = [];
+    return;
+  }
   await fetchJson<void>('/api/memories?confirm=true', { method: 'DELETE' });
 }
 
 export async function exportMemories(): Promise<MemoryExportPayload> {
+  if (isDemoMode()) {
+    return {
+      profile: await fetchProfile(),
+      memories: await fetchMemories()
+    };
+  }
   return fetchJson<MemoryExportPayload>('/api/memories/export');
 }
 
@@ -382,6 +641,10 @@ export async function requestShoppingAdvise(payload: {
 /* ===== 阶段 3：资讯订阅与资讯流 ===== */
 
 export async function fetchNewsSubscriptions(): Promise<NewsSubscription[]> {
+  if (isDemoMode()) {
+    if (!demoNewsSubsCache) demoNewsSubsCache = createMockNewsSubscriptions();
+    return [...demoNewsSubsCache];
+  }
   return fetchJson<NewsSubscription[]>('/api/modules/news/subscriptions');
 }
 
@@ -392,6 +655,19 @@ export async function addNewsSubscription(payload: {
   keywords: string[];
   enabled?: boolean;
 }): Promise<NewsSubscription> {
+  if (isDemoMode()) {
+    if (!demoNewsSubsCache) demoNewsSubsCache = createMockNewsSubscriptions();
+    const created: NewsSubscription = {
+      id: ++demoNextSubId,
+      topic_type: payload.topic_type,
+      name: payload.name,
+      source_url: payload.source_url,
+      keywords: payload.keywords,
+      enabled: payload.enabled ?? true
+    };
+    demoNewsSubsCache = [...demoNewsSubsCache, created];
+    return created;
+  }
   return fetchJson<NewsSubscription>('/api/modules/news/subscriptions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -406,6 +682,15 @@ export async function updateNewsSubscription(
   id: number,
   changes: Partial<Pick<NewsSubscription, 'topic_type' | 'name' | 'source_url' | 'keywords' | 'enabled'>>
 ): Promise<NewsSubscription> {
+  if (isDemoMode()) {
+    if (!demoNewsSubsCache) demoNewsSubsCache = createMockNewsSubscriptions();
+    demoNewsSubsCache = demoNewsSubsCache.map((s) =>
+      s.id === id ? { ...s, ...changes } : s
+    );
+    const updated = demoNewsSubsCache.find((s) => s.id === id);
+    if (!updated) throw new Error('订阅不存在');
+    return updated;
+  }
   return fetchJson<NewsSubscription>(`/api/modules/news/subscriptions/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -414,12 +699,21 @@ export async function updateNewsSubscription(
 }
 
 export async function deleteNewsSubscription(id: number): Promise<void> {
+  if (isDemoMode()) {
+    if (!demoNewsSubsCache) demoNewsSubsCache = createMockNewsSubscriptions();
+    demoNewsSubsCache = demoNewsSubsCache.filter((s) => s.id !== id);
+    return;
+  }
   await fetchJson<void>(`/api/modules/news/subscriptions/${id}`, {
     method: 'DELETE'
   });
 }
 
 export async function fetchNewsFeed(refresh = false): Promise<NewsFeedResponse> {
+  if (isDemoMode()) {
+    if (refresh) await sleep(220);
+    return createMockNewsFeed();
+  }
   return fetchJson<NewsFeedResponse>(
     `/api/modules/news/feed?refresh=${refresh ? 'true' : 'false'}`
   );
@@ -428,6 +722,16 @@ export async function fetchNewsFeed(refresh = false): Promise<NewsFeedResponse> 
 /* ===== 阶段 3：健康打卡 ===== */
 
 export async function fetchHealthSummary(days = 7): Promise<HealthSummaryResponse> {
+  if (isDemoMode()) {
+    if (!demoHealthCache || demoHealthCache.days !== days) {
+      demoHealthCache = createMockHealthSummary(days);
+    }
+    return {
+      ...demoHealthCache,
+      today: { ...demoHealthCache.today },
+      daily: demoHealthCache.daily.map((d) => ({ ...d }))
+    };
+  }
   return fetchJson<HealthSummaryResponse>(`/api/modules/health/summary?days=${days}`);
 }
 
@@ -436,6 +740,23 @@ export async function createHealthCheckin(payload: {
   value?: number;
   date?: string;
 }): Promise<HealthCheckinRecord> {
+  if (isDemoMode()) {
+    if (!demoHealthCache) demoHealthCache = createMockHealthSummary(7);
+    const amount = payload.value ?? 1;
+    const record: HealthCheckinRecord = {
+      id: ++demoNextHealthId,
+      kind: payload.kind,
+      value: amount,
+      created_at: `${payload.date || demoHealthCache.today.date}T${new Date()
+        .toTimeString()
+        .slice(0, 8)}`
+    };
+    if (payload.kind === 'water') demoHealthCache.today.water += amount;
+    if (payload.kind === 'exercise') demoHealthCache.today.exercise += amount;
+    if (payload.kind === 'stretch') demoHealthCache.today.stretch += amount;
+    if (payload.kind === 'sleep') demoHealthCache.today.sleep.push(record);
+    return record;
+  }
   return fetchJson<HealthCheckinRecord>('/api/modules/health/checkin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -444,6 +765,7 @@ export async function createHealthCheckin(payload: {
 }
 
 export async function deleteHealthCheckin(id: number): Promise<void> {
+  if (isDemoMode()) return;
   await fetchJson<void>(`/api/modules/health/checkin/${id}`, {
     method: 'DELETE'
   });
@@ -466,6 +788,7 @@ export async function createTask(payload: {
 }
 
 export async function fetchTasks(): Promise<TaskRecord[]> {
+  if (isDemoMode()) return createMockTasksList();
   return fetchJson<TaskRecord[]>('/api/modules/tasks');
 }
 
@@ -495,6 +818,7 @@ export async function cancelTask(taskId: string): Promise<TaskRecord> {
 /* ===== 阶段 3：系统管家 ===== */
 
 export async function fetchSysAdminApps(): Promise<SysAdminAppsResponse> {
+  if (isDemoMode()) return createMockSysAdminApps();
   return fetchJson<SysAdminAppsResponse>('/api/modules/sysadmin/apps');
 }
 
@@ -550,7 +874,172 @@ export async function rollbackSysAdminFiles(
 }
 
 export async function fetchSysAdminJobs(): Promise<SysAdminJob[]> {
+  if (isDemoMode()) return createMockSysAdminJobs();
   return fetchJson<SysAdminJob[]>('/api/modules/sysadmin/jobs');
+}
+
+/* ===== 阶段 4：完整设置中心 & ICS 日历导入 ===== */
+
+let demoSettingsCache: SettingsPayload | null = null;
+
+export async function fetchSettings(): Promise<SettingsPayload> {
+  if (isDemoMode()) {
+    if (!demoSettingsCache) demoSettingsCache = createMockSettings();
+    return {
+      ...demoSettingsCache,
+      sysadmin_allowed_apps: [...demoSettingsCache.sysadmin_allowed_apps],
+      available_apps: [...demoSettingsCache.available_apps],
+      available_cities: [...demoSettingsCache.available_cities]
+    };
+  }
+  return fetchJson<SettingsPayload>('/api/settings');
+}
+
+export async function updateSettings(
+  patch: SettingsPatchPayload
+): Promise<SettingsPayload> {
+  if (isDemoMode()) {
+    if (!demoSettingsCache) demoSettingsCache = createMockSettings();
+    const {
+      minimax_api_key,
+      clear_minimax_api_key,
+      minimax_group_id,
+      cloud_push_token,
+      clear_cloud_push_token,
+      ...rest
+    } = patch;
+    demoSettingsCache = { ...demoSettingsCache, ...rest };
+    if (clear_minimax_api_key) {
+      demoSettingsCache.minimax_api_key_configured = false;
+      demoSettingsCache.minimax_api_key_hint = '';
+    } else if (minimax_api_key && minimax_api_key.trim()) {
+      const k = minimax_api_key.trim();
+      demoSettingsCache.minimax_api_key_configured = true;
+      demoSettingsCache.minimax_api_key_hint =
+        k.length <= 8 ? '****' : `${k.slice(0, 4)}****${k.slice(-4)}`;
+    }
+    if (typeof minimax_group_id === 'string') {
+      const g = minimax_group_id.trim();
+      demoSettingsCache.minimax_group_id_configured = Boolean(g);
+      demoSettingsCache.minimax_group_id_hint = !g
+        ? ''
+        : g.length <= 8
+          ? '****'
+          : `${g.slice(0, 4)}****${g.slice(-4)}`;
+    }
+    if (clear_cloud_push_token) {
+      demoSettingsCache.cloud_push_token_configured = false;
+      demoSettingsCache.cloud_push_token_hint = '';
+    } else if (cloud_push_token && cloud_push_token.trim()) {
+      const t = cloud_push_token.trim();
+      demoSettingsCache.cloud_push_token_configured = true;
+      demoSettingsCache.cloud_push_token_hint =
+        t.length <= 8 ? '****' : `${t.slice(0, 4)}****${t.slice(-4)}`;
+    }
+    return fetchSettings();
+  }
+  return fetchJson<SettingsPayload>('/api/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch)
+  });
+}
+
+export async function importRemindersIcs(
+  icsText: string
+): Promise<IcsImportResponse> {
+  if (isDemoMode()) {
+    const matches = icsText.match(/SUMMARY:([^\r\n]+)/g) ?? [];
+    const now = new Date(Date.now() + 3600_000).toISOString();
+    const reminders: ReminderRule[] = matches.slice(0, 8).map((line, i) => ({
+      id: `demo-ics-${Date.now()}-${i}`,
+      title: line.replace(/^SUMMARY:/, '').trim() || '日历日程',
+      at: now,
+      repeat: 'once',
+      category: 'schedule',
+      enabled: true,
+      nextAt: now,
+      snoozeAt: null,
+      mutedOn: null
+    }));
+    return { imported: reminders.length, skipped: 0, reminders };
+  }
+  return fetchJson<IcsImportResponse>('/api/reminders/import-ics', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ics_text: icsText })
+  });
+}
+
+/* ===== 云端推送与 OTA 自动更新 ===== */
+
+export async function fetchCloudStatus(): Promise<CloudStatusResponse> {
+  if (isDemoMode()) {
+    return {
+      enabled: true,
+      connected: false,
+      server_url: '',
+      manifest_url: '',
+      current_version: '0.2.0',
+      last_event_at: null,
+      last_error: null,
+      latest_release: null,
+      recent_pushes: []
+    };
+  }
+  return fetchJson<CloudStatusResponse>('/api/cloud/status');
+}
+
+export async function checkCloudUpdate(
+  manifestUrl?: string
+): Promise<CloudUpdateCheckResponse> {
+  if (isDemoMode()) {
+    return {
+      ok: true,
+      has_update: false,
+      current_version: '0.2.0',
+      latest_version: '0.2.0',
+      notes: '演示模式下无待安装更新。',
+      pub_date: null,
+      manifest_url: manifestUrl || '',
+      platform_url: null,
+      signature_present: false,
+      error: null
+    };
+  }
+  return fetchJson<CloudUpdateCheckResponse>('/api/cloud/check-update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(manifestUrl ? { manifest_url: manifestUrl } : {})
+  });
+}
+
+export async function triggerCloudTestPush(payload?: {
+  kind?: 'message' | 'release_available';
+  title?: string;
+  message?: string;
+  version?: string;
+  notes?: string;
+  speak?: boolean;
+}): Promise<CloudPushEvent | Record<string, unknown>> {
+  if (isDemoMode()) {
+    return {
+      id: `demo-push-${Date.now()}`,
+      title: payload?.title ?? '云端测试推送',
+      message: payload?.message ?? '先生，云端推送通道演示正常。',
+      speak: false,
+      category: 'cloud',
+      created_at: new Date().toISOString()
+    };
+  }
+  return fetchJson<CloudPushEvent | Record<string, unknown>>(
+    '/api/cloud/test-push',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? { kind: 'message' })
+    }
+  );
 }
 
 /* ===== 对话意图解析与真实阶段 3 统一分发 ===== */
@@ -1068,4 +1557,202 @@ export async function sendChatMessage(
     newMemories: Array.isArray(raw.new_memories) ? raw.new_memories : [],
     pendingConfirmation: raw.pending_confirmation ?? null
   };
+}
+
+/* ===== v0.3.0 神经时态认知记忆森林 & TTS 冷启动缓存 API ===== */
+
+export async function fetchMemoryForest(): Promise<MemoryForestResponse> {
+  if (isDemoMode()) {
+    const now = new Date().toISOString();
+    return {
+      trees: [
+        { id: 'work', name: '工作与项目', domain: 'work', parent_id: null, weight: 1.4, tree_version: 2, neuron_count: 3, updated_at: now },
+        { id: 'health', name: '健康与作息', domain: 'health', parent_id: null, weight: 1.8, tree_version: 3, neuron_count: 2, updated_at: now },
+        { id: 'lifestyle', name: '饮食与消费品味', domain: 'lifestyle', parent_id: null, weight: 1.5, tree_version: 2, neuron_count: 2, updated_at: now },
+        { id: 'family', name: '家庭与人际', domain: 'family', parent_id: null, weight: 1.3, tree_version: 1, neuron_count: 1, updated_at: now },
+        { id: 'schedule', name: '行程与日常计划', domain: 'schedule', parent_id: null, weight: 1.2, tree_version: 2, neuron_count: 2, updated_at: now }
+      ],
+      summary: {
+        active_neurons: 10,
+        dormant_neurons: 2,
+        total_fibers: 14,
+        primed_capsules: 3,
+        pending_triggers: 2,
+        habit_patterns: 2
+      },
+      neurons: [],
+      dormant_neurons: [
+        {
+          id: 'demo-dormant-1',
+          tree_id: 'lifestyle',
+          content: '以前爱喝冰美式',
+          superseded_by_content: '最近胃不舒服暂停冰饮'
+        }
+      ],
+      fibers: [],
+      anticipations: [
+        {
+          id: 'demo-trig-1',
+          tree_id: 'health',
+          title: '明早行程前提醒带胃药与热饮',
+          spoken_prompt: '先生，明天外出记得带上胃药，尽量少碰冷饮。',
+          trigger_type: 'time_window',
+          willingness: 0.64,
+          should_speak: true,
+          should_surface: true
+        }
+      ],
+      habits: [],
+      model_router: {
+        embed: { configured: false, provider: 'api.minimaxi.com', model: 'embo-01', api_key_hint: '' },
+        fast: { configured: false, provider: 'api.minimaxi.com', model: 'MiniMax-M3', api_key_hint: '' },
+        deep: { configured: false, provider: 'api.minimaxi.com', model: 'MiniMax-M3', api_key_hint: '' }
+      }
+    };
+  }
+  const raw = await fetchJson<MemoryForestResponse | MemoryForestResponse['trees']>(
+    '/api/memory/forest'
+  );
+  if (Array.isArray(raw)) {
+    return {
+      trees: raw,
+      summary: {
+        active_neurons: raw.reduce((acc, t) => acc + (t.neuron_count || 0), 0),
+        dormant_neurons: 0,
+        total_fibers: 0,
+        primed_capsules: 0,
+        pending_triggers: 0,
+        habit_patterns: 0
+      },
+      neurons: [],
+      dormant_neurons: [],
+      fibers: [],
+      anticipations: [],
+      habits: [],
+      model_router: {
+        embed: { configured: false, provider: null, model: 'embo-01', api_key_hint: '' },
+        fast: { configured: false, provider: null, model: 'MiniMax-M3', api_key_hint: '' },
+        deep: { configured: false, provider: null, model: 'MiniMax-M3', api_key_hint: '' }
+      }
+    };
+  }
+  return raw;
+}
+
+export async function testMemoryRecall(
+  query: string,
+  intent?: string,
+  limit = 8
+): Promise<MemoryRecallResponse> {
+  if (isDemoMode()) {
+    return {
+      active_memories: [
+        { id: 'demo-1', category: 'taboo', content: '不吃香菜', tags: ['饮食'], importance: 5, similarity: 0.88 }
+      ],
+      dormant_chain: /以前|解禁|冰/.test(query)
+        ? [{ id: 'demo-d1', content: '以前爱喝冰美式', wakeup_reason: 'relapse_or_unban', superseded_by_content: '最近胃不舒服暂停冰饮' }]
+        : [],
+      primed_hit: true,
+      intent: intent || 'general',
+      steering_trace: [],
+      activated_fibers: [],
+      latency_ms: 4.2
+    };
+  }
+  return fetchJson<MemoryRecallResponse>('/api/memory/recall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, intent, limit })
+  });
+}
+
+export async function triggerSleepConsolidation(): Promise<SleepConsolidationResponse> {
+  if (isDemoMode()) {
+    return {
+      backfilled: 2,
+      decayed: 1,
+      split_trees: [],
+      habits_updated: 2,
+      anticipations_created: 1,
+      used_deep_model: false,
+      completed_at: new Date().toISOString()
+    };
+  }
+  return fetchJson<SleepConsolidationResponse>('/api/memory/sleep-consolidate', {
+    method: 'POST'
+  });
+}
+
+export async function submitAnticipationFeedback(
+  triggerId: string,
+  feedback: 'accepted' | 'dismissed' | 'corrected' | 'irrelevant',
+  note = ''
+): Promise<{ ok: boolean }> {
+  if (isDemoMode()) return { ok: true };
+  return fetchJson<{ ok: boolean }>(
+    `/api/memory/anticipations/${encodeURIComponent(triggerId)}/feedback`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ feedback, note })
+    }
+  );
+}
+
+export async function submitMemoryFeedback(
+  targetType: 'fiber' | 'neuron' | 'trigger',
+  targetId: string,
+  feedback: 'accepted' | 'dismissed' | 'corrected' | 'irrelevant',
+  note = ''
+): Promise<{ ok: boolean }> {
+  if (isDemoMode()) return { ok: true };
+  return fetchJson<{ ok: boolean }>('/api/memory/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target_type: targetType, target_id: targetId, feedback, note })
+  });
+}
+
+export async function wipeMemoryNeuron(neuronId: string): Promise<void> {
+  if (isDemoMode()) return;
+  await fetchJson<void>(`/api/memory/neurons/${encodeURIComponent(neuronId)}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function fetchVoiceCacheStats(): Promise<VoiceCacheStats> {
+  if (isDemoMode()) {
+    return {
+      totalFiles: 8,
+      pinnedFiles: 8,
+      totalHits: 24,
+      savedChars: 312,
+      totalBytes: 380000,
+      goldenCovered: 8,
+      goldenTotal: 26,
+      maxUnpinnedBytes: 200 * 1024 * 1024,
+      topPhrases: ['先生，上午好。', '先生，该喝水了。']
+    };
+  }
+  return fetchJson<VoiceCacheStats>('/api/voice/cache/stats');
+}
+
+export async function warmupVoiceCache(limit?: number): Promise<VoiceWarmupResponse> {
+  if (isDemoMode()) {
+    return { total: 26, already_cached: 8, newly_cached: 0, skipped: 18, errors: 0 };
+  }
+  return fetchJson<VoiceWarmupResponse>('/api/voice/cache/warmup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(limit !== undefined ? { limit } : {})
+  });
+}
+
+export async function pruneVoiceCache(maxMb = 200): Promise<Record<string, unknown>> {
+  if (isDemoMode()) return { removed: 0 };
+  return fetchJson<Record<string, unknown>>('/api/voice/cache/prune', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ max_mb: maxMb })
+  });
 }

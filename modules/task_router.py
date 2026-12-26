@@ -1,5 +1,7 @@
 """Confirmation-gated, bounded routing for local tasks."""
 import asyncio
+import json
+import os
 import shutil
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -7,7 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from core import cost
+from core import cost, db
 
 TASKS: dict[str, dict] = {}
 PROCESSES: dict[str, asyncio.subprocess.Process] = {}
@@ -42,11 +44,30 @@ def create(request: TaskRequest) -> dict:
         "result": None,
     }
     TASKS[task_id] = row
+    _persist(row)
     return {"tier": tier, "pending_task": row.copy()}
 
 
 def list_tasks():
+    with db.connect() as con:
+        rows = con.execute("SELECT * FROM task_history ORDER BY created_at DESC").fetchall()
+    for saved in rows:
+        row = dict(saved)
+        row["result"] = json.loads(row["result"]) if row["result"] and row["result"].startswith("{") else row["result"]
+        TASKS.setdefault(row["id"], row)
     return sorted((row.copy() for row in TASKS.values()), key=lambda r: r["created_at"], reverse=True)
+
+
+def _persist(row):
+    with db.connect() as con:
+        con.execute(
+            """INSERT OR REPLACE INTO task_history
+            (id,tool,task,summary,status,created_at,deadline,result)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (row["id"], row["tool"], row["task"], row["summary"], row["status"],
+             row["created_at"], row["deadline"],
+             json.dumps(row.get("result"), ensure_ascii=False) if isinstance(row.get("result"), (dict, list)) else row.get("result")),
+        )
 
 
 async def _broadcast(broadcast, row, message):
@@ -62,14 +83,21 @@ async def confirm(task_id: str, confirmed: bool, broadcast=None) -> dict:
         raise HTTPException(409, "任务已确认或已结束")
     if not confirmed:
         row["status"] = "cancelled"
+        _persist(row)
         return row.copy()
     key = row["tool"]
     if not cost.allowed(key, 1):
         raise HTTPException(429, "今日 CLI 预算已用尽")
-    executable = shutil.which({"codex": "codex", "mcode": "mcode", "agy": "agy"}[key])
+    binary = {"codex": "codex", "mcode": "mcode", "agy": "agy"}[key]
+    executable = os.environ.get(f"{key.upper()}_BIN") or shutil.which(binary)
+    if not executable and key == "codex":
+        candidate = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+        if os.access(candidate, os.X_OK):
+            executable = candidate
     if not executable:
         raise HTTPException(503, f"{key} CLI 不可用")
     row["status"] = "running"
+    _persist(row)
     await _broadcast(broadcast, row, "任务已确认，正在执行")
     # Fixed argv; task text is a single argument and never interpreted by a shell.
     argv = {
@@ -107,6 +135,7 @@ async def confirm(task_id: str, confirmed: bool, broadcast=None) -> dict:
         row.update(status="failed", result=str(exc)[:1000])
     finally:
         PROCESSES.pop(task_id, None)
+        _persist(row)
     await _broadcast(broadcast, row, row["status"])
     return row.copy()
 
@@ -123,4 +152,5 @@ async def cancel(task_id: str):
         if process and process.returncode is None:
             process.kill()
             await process.wait()
+    _persist(row)
     return row.copy()

@@ -22,6 +22,12 @@
 
 ## GET /api/system/health → 200
 
+## 设置与日历导入
+
+`GET /api/settings` 返回当前城市、称呼、语音速度、预算、提醒时段与开关、系统应用白名单、启动项支持状态和可选城市/应用。`PATCH /api/settings` 接受这些字段的部分更新，校验失败返回 422；城市与称呼同步到个人资料，城市变更会立即刷新简报天气缓存。启动项仅在 Windows 写入当前用户 Run 注册表。
+
+`POST /api/reminders/import-ics` 接收 `{"ics_text":"..."}`，导入 RFC 5545 的 `VEVENT` 标题、开始时间和每日/每周重复规则。过去的单次事件计入 `skipped`，成功返回 201 及 `imported`、`skipped`、`reminders`。
+
 ```json
 {
   "checkedAt":"2026-12-24T19:54:06+09:00","cpuPercent":12.5,

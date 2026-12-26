@@ -1,15 +1,85 @@
 # 东辰 · 私人生活顾问（Dongchen Advisor）
 
-> 运行在 Windows 本机的私人生活 AI 顾问——**他先开口，而不是等你发问**。  
-> 以居中 2.5D 灰度圆角方块地球仪与无边框三段圆弧 HUD 为视觉载体，融合实时语音播报、每日简报、主动提醒、SQLite 长期记忆、吃喝玩乐/消费/资讯/健康生活模块，以及受控的本地系统管家与智能体办事能力。
+> 运行在本机的原生桌面私人生活 AI 顾问（v0.3.0）——**过目不忘的认知记忆森林，先你一步的主动预判**。  
+> 以 **神经时态认知记忆森林（Neuro-Temporal Cognitive Memory Forest）** 为核心大脑，结合 2.5D 银色流苏地球仪全息 HUD、MiniMax 优先语音调度与冷启动分级缓存、以及 macOS Apple Silicon Tauri v2 原生客户端与云端 Ed25519 签名 OTA 实时推送更新。
 
+![Version](https://img.shields.io/badge/Version-0.3.0-E6ECF5?style=flat)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-WAL%20%2B%20FTS5-003B57?logo=sqlite&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri&logoColor=black)
+![SQLite](https://img.shields.io/badge/SQLite-WAL%20%2B%20FTS5%20%2B%20NeuroGraph-003B57?logo=sqlite&logoColor=white)
 
-> 注：本仓库原名 `jingzhao-advisor`（v1.0 立项代号「景照」），自 v2.0 架构起已正式更名为 **东辰（`dongchen-advisor`）**。视觉灵感致敬抖音作者 VIZOR 的《ai的视觉"活人感"》。
+> 注：本仓库原名 `jingzhao-advisor`（v1.0 立项代号「景照」），自 v2.0 起更名为 **东辰（`dongchen-advisor`）**。视觉灵感致敬抖音作者 VIZOR 的《ai的视觉"活人感"》。
+
+---
+
+## 核心亮点：神经时态认知记忆森林（v0.3.0 重磅升级）
+
+东辰 v0.3.0 彻底重构了记忆系统，将 **Fast-Zep 双时态演化 + 海马体定向联想扩散 + A-MEM 局部突触预热 + Letta Sleep-Time 夜间巩固 + Mem0 事件因子主动预判** 五大前沿记忆机制融合进**单个本地 SQLite 文件（`data/dongchen.db`）**，零 Docker、零 Neo4j、零重型向量库依赖，兼具毫秒级离线可用性与外接大模型扩展能力。
+
+> 完整算法公式、图谱表结构与测试验证详见专门文档：[`docs/neuro-memory-architecture.md`](docs/neuro-memory-architecture.md)。
+
+### 1. 五层协同记忆架构
+
+```text
+对话写入 / 手动录入 / 异步 LLM 补全
+        │
+        ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│ ① 基础层 · Fast-Zep 双时态与休眠联想链                                    │
+│   · 记录 valid_from / valid_until / recorded_at 双时间轴                  │
+│   · 搬家、忌口反转（如“爱喝冰美式→胃疼不喝冰美式”）、行程改期不丢旧记忆      │
+│   · 旧事实转入 DORMANT + TEMPORAL(supersedes) 神经纤维                    │
+│   · 默认召回严格隔离 DORMANT；仅在实体重逢/怀旧回溯/解禁复发/因果追问时唤醒 │
+├──────────────────────────────────────────────────────────────────────────┤
+│ ② 写入层 · A-MEM 门控局部突触预热（Synaptic Priming）                      │
+│   · 高价值记忆写入时即在局部记忆树内建立 ASSOCIATIVE 关联与 2 跳捷径边      │
+│   · 自动演化关联旧节点的语义标签，并生成带 tree_version & TTL 的预热胶囊    │
+│   · 真实场景发生时经 mem_capsule_keys 倒排直达，显著降低联想跳数与耗时      │
+├──────────────────────────────────────────────────────────────────────────┤
+│ ③ 召回层 · 海马体三路混合检索 + 2 跳定向 PPR 指向器 + ACT-R 激活           │
+│   · RRF 融合：词法子串匹配 + 向量余弦相似度 + 预热胶囊 + 安全锚点           │
+│   · 2 跳定向 PPR 指向器（Steering Governor）：                            │
+│     - 7 类意图路由（饮食/出行/健康/工作/家庭/消费/日程）定向引导扩散方向    │
+│     - 语义对齐剪枝（低相关性跑偏路径自动衰减）+ 枢纽度阻尼 1/√deg          │
+│     - 用户负反馈抑制掩码 (1 - inhibition)，越用越准                       │
+│   · ACT-R 衰减重排，忌口/过敏等安全锚点（pinned=1）保底激活度 ≥ 1.5        │
+├──────────────────────────────────────────────────────────────────────────┤
+│ ④ 加深层 · Letta Sleep-Time 夜间六阶段巩固与动态记忆森林划分               │
+│   · 每日闲时（默认 03:15，支持界面一键手动触发）批处理整理记忆：            │
+│     1) 批量补全缺失 Embedding 向量   2) Deep-Zep 结合健康/事件漂移衰减     │
+│     3) 全局 ACT-R 激活重算           4) 单域活跃节点 >40 自动裂变子树      │
+│     5) 聚合健康/日程/熬夜习惯模式    6) 规则 + 深思考模型综合次日前瞻      │
+├──────────────────────────────────────────────────────────────────────────┤
+│ ⑤ 前瞻层 · Mem0 六类事件因子主动预判引擎                                   │
+│   · 覆盖 time_window / weather / keyword / entity_reunion /              │
+│     habit_deviation / idle 六类现实触发因子                               │
+│   · 意愿度评估：willingness = confidence × value_score − interruption_cost│
+│   · 采纳/忽略反馈闭环自动调节各领域打扰成本；每 15 分钟联合实时天气与时段   │
+│     推送 HUD 预警卡片，超过阈值时自动调度 VoiceDispatcher 主动开口提醒      │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### 2. 数据树家族与神经元图谱
+- **五大根域记忆森林**（`mem_trees`）：`work`（工作与项目）、`family`（家庭与人际）、`health`（健康与作息）、`lifestyle`（饮食与消费品味）、`schedule`（行程与日常计划）；当任一根域活跃神经元超过 40 条且形成显著主题标签簇（≥ 8）时，夜间自动划分二级子树 `{root}:{tag}`。
+- **四类神经元**（`mem_neurons`）：`anchor`（安全锚点/忌口）、`episode`（事件片段）、`fact`（长期事实）、`procedure`（习惯与流程）。
+- **五类神经纤维**（`mem_fibers`）：`HIERARCHY`、`TEMPORAL`、`ASSOCIATIVE`、`PRIMED_SHORTCUT`、`TRIGGER`。
+
+### 3. 三槽位可插拔外接模型路由（防止离线降智）
+在设置抽屉与 `.env` 中可独立配置三个记忆模型槽位（全部支持 OpenAI / Ollama 兼容端点，零配置时依然 100% 本地离线可运行）：
+- **向量槽位（`MEMORY_EMBED_*`）**：默认接入 MiniMax `embo-01`（`db`/`query` 模式），无 Key 或断网自动降级为确定性 192 维双字哈希向量（`local-hash-192`），以 `float32` BLOB 紧凑存入 SQLite。
+- **快思考槽位（`MEMORY_FAST_*`）**：默认复用 MiniMax Chat，对话完成后异步后台执行结构化事实/冲突（`ADD`/`UPDATE`/`INVALIDATE`/`LINK`）与前瞻触发器抽取，零阻塞主对话体验。
+- **深思考槽位（`MEMORY_DEEP_*`）**：供 Sleep-Time 夜间跨域综合复杂前瞻建议；支持独立接入强推理模型或本地 Ollama，且严格隔离 API Key（绝不向自定义域名透传默认密钥）。
+
+### 4. 可视化记忆森林工作台（前端 `MemoryPanel`）
+右侧记忆抽屉内内置完整的神经认知观测与操控界面：
+- **记忆森林总览**：查看各域神经元计数、树版本、预热胶囊与强关联神经纤维；
+- **前瞻雷达（Anticipation Radar）**：展示待触发事件、意愿度分数与一键「采纳 / 忽略」反馈闭环；
+- **指向器召回调试台（Steering Recall Tester）**：输入查询即时观测意图路由、预热胶囊命中、扩散轨迹（`steering_trace`）、休眠历史唤醒链与毫秒级耗时；
+- **休眠联想链与彻底抹除**：查看已退隐的旧事轨迹，支持一键永久擦除神经元并级联清理纤维/胶囊/触发器；
+- **手动触发 Sleep-Time 巩固**：随时一键执行夜间巩固并查看回填/衰减/分叉/预判产出统计。
 
 ---
 
@@ -25,58 +95,69 @@
 
 ---
 
-## 核心特性
+## 其余核心能力（v0.2.0 – v0.3.0）
 
-### 1. 「活人感」人设与语音体验
-- **固定人设**：称呼用户为「先生」，沉稳靠谱、言简意赅、带一点少年气；重要事项先说结论，无客服套话。
-- **双版输出策略**：语音播报只念精简口语结论（简报 ≤ 180 字、对话 ≤ 120 字、提醒 ≤ 40 字），屏幕同步展示完整文本与结构化卡片。
-- **MiniMax TTS + 缓存 + 优雅降级**：锁定 `male-qn-jingying`（`speed=1.0`、`pitch=0`），高频台词按 SHA256 本地缓存实现零重复计费；断网、缺 Key 或达到日/月预算上限时自动降级为 `pyttsx3` 本地语音或纯字幕模式。
-- **离线语音输入（ASR）**：按住麦克风按钮或 `Alt+Space` 录音，通过本机 `faster-whisper` 离线转写，无后台常驻监听。
+### 1. 「活人感」人设、优先语音调度与 TTS 冷启动分级缓存
+- **固定人设**：称呼用户为「先生」，沉稳靠谱、言简意赅、带一点少年气；先说结论，无客服套话。
+- **MiniMax 优先语音调度器（`voice/dispatcher.py`）**：统一协调简报、对话、提醒与前瞻预警的播报队列，支持 `.env` 热重载、免打扰静默与预算保护。
+- **TTS 高频冷启动分级缓存（`voice/tts.py`, `voice/scripts.py`）**：
+  - 标点与空白归一化哈希匹配 + 旧版哈希兼容回退；
+  - 内置 26 条高频 `GOLDEN_PHRASES` 与高频语句（`hit_count >= 3`）自动置顶保护（`pinned=1`），非置顶缓存按 200 MiB LRU 自动清理；
+  - 启动 18 秒后后台非阻塞冷启动预热（`tts_warmup_on_boot`），设置面板支持查看缓存命中率、一键预热与手动清理。
+- **离线语音输入（ASR）**：按住麦克风按钮或 `Alt+Space` 录音，由本机 `faster-whisper` 离线转写，无后台常驻监听。
 
-### 2. 无边框三段圆弧 HUD 与 2.5D 地球仪核心
-- **居中 2.5D 方块地球仪**：单 Pass WebGL1 着色器 + Canvas 2D 降级，支持 `idle`（缓转待机）、`listening`（聆听微聚）、`thinking`（经纬流波）、`speaking`（径向呼吸浮动）四态方块动力学与唤醒涟漪。
-- **三段真圆弧无边框布局**：上半弧承载遥测与无选项卡导航，右半弧承载错落对话流与富卡片，下半弧承载实时字幕、快捷胶囊与语音/文本输入，左半边完整留空。
-- **无障碍底线**：全界面文字与控件对比度经自动脚本校验均 ≥ 4.5:1（WCAG AA），完整保留 `:focus-visible` 焦点环，并支持 `prefers-reduced-motion` 自动静止降级。
+### 2. Tassel-Silver 全息圆弧 HUD 与两幕启动自检仪式
+- **1:1 缩放联动 360° 轨道光环**：地球仪缩放时，360° 银色轨道环与底部状态弧 60fps 零 React 重渲染实时同步缩放，外围轨道文字沿法线弹性避让并钳位微缩（`0.94..1.07`）。
+- **四向对侧半球停靠与有机神经脉络侧边栏**：展开任意方向抽屉时，地球仪以零卡顿 GPU 过渡滑向对侧边缘形成半球停靠，四向神经脉络画布（`NeuralVeinCanvas`）实时生长衔接。
+- **全高防穿帮右弧对话流 + 底部触点直线指令栏**：基于完整包围盒求解器消除右弧文字穿帮；底部改为定制晶银触点（`CommandDock`），点击或按 `/` 展开纯水平直线输入条，`Esc` 收起。
+- **两幕电影级启动与六子系统全息自检动画（`BootRitualOverlay` + `bootChoreography.ts`）**：包含极点体素聚合入场与全息雷达扫描波，实时展示 6 大子系统状态，支持右下角跳过或点击 `DONGCHEN // CORE` 随时重播。
 
-### 3. 多功能生活顾问与本地管家（阶段 1–3 已完成）
+### 3. macOS Apple Silicon 原生桌面包、云端推送与 Ed25519 签名 OTA
+- **原生客户端（`desktop/`）**：基于 Tauri v2 + PyInstaller sidecar 打包为独立 `.app` / `.dmg`，内置系统托盘、本地后端托管与 `.env` 应用数据目录持久化。
+- **独立云端推送与更新服务（`cloud_push/`）**：基于 FastAPI + SSE 长连接 + Bearer Token 鉴权，支持一键发布 Ed25519 签名更新包（`scripts/publish-mac.sh`），客户端实时收到新版本横幅通知并支持一键更新重启。
+
+### 4. 多功能生活顾问与受控本地管家
 
 | 模块 | 核心能力 | 降级与安全设计 |
 |---|---|---|
 | **每日简报** | 时段/节日问候、实时天气与穿衣建议、CPU/内存/磁盘/GPU/网络自检、今日待办与资讯摘要 | 默认免 Key Open-Meteo（支持和风天气）；单源超时 5s 不阻塞启动 |
-| **主动提醒引擎** | 久坐监测（Win32 键鼠空闲检测）、晚睡提醒、喝水与单次/每日/每周日程提醒 | 免打扰时段、全屏游戏/视频自动静默，同类 45 分钟冷却防打扰 |
-| **陪聊与长期记忆** | 多轮对话注入用户画像与记忆，自动抽取偏好/忌口/日期/事件，支持抽屉内增删改查与 JSON 导出 | 疑问句/假设句不误记；单条记忆可一键撤销，缺 Key 走本地记忆兜底 |
-| **生活顾问** | 吃喝玩乐与路线建议，自动避开画像中已记录的忌口，附高德地图搜索直达链接 | 可选配置 `AMAP_API_KEY` 接入高德 POI；未配置时自动提供免 Key 通用建议 |
-| **消费顾问** | 购物/酒店/票务/餐饮三档方案对比与主流平台搜索直达链接（京东/淘宝/携程/12306/美团） | **只给建议与跳转链接，绝不自动下单或触碰支付** |
-| **资讯顾问** | 订阅管理（新闻/赛事/行情）、多 RSS 并发抓取与 10 分钟缓存 | 单源超时跳过，断网自动回退旧缓存并标注 `stale` |
-| **健康生活** | 喝水、运动、拉伸、睡眠一键打卡/补录、误点撤销与近 7 日趋势统计 | 全量存于本地 SQLite `health_logs` |
-| **受控办事能力** | 分层任务路由：Tier 0 本地处理 → Tier 1 对话模型 → Tier 2 本机 CLI（`codex` / `mcode` / `agy`） | Tier 2 必须经 `pending_confirmation` 二次确认、固定参数执行、120s 超时与预算限额 |
-| **系统管家** | 3 秒实时硬件遥测、白名单软件启停、安全目录文件归类整理、后台调度作业查看 | 停软件需二次确认；文件整理强制 **Dry-Run 预览 → 确认执行 → 一键回滚**，严禁永久删除与触碰系统/用户根目录 |
+| **主动提醒引擎** | 久坐监测、晚睡提醒、喝水、日程提醒（含 `.ics` 导出）与前瞻事件主动触发 | 免打扰时段、全屏静默与同类冷却防打扰 |
+| **生活 / 消费 / 资讯 / 健康** | 避忌口吃喝玩乐推荐、三档消费方案比价链接、多 RSS 缓存资讯、饮水/运动/拉伸/睡眠 7 日打卡趋势 | **只建议不代付**；全量健康记录落盘本地 SQLite |
+| **受控办事能力** | 分层路由：Tier 0 本地 → Tier 1 对话模型 → Tier 2 本机 CLI（`codex` / `mcode` / `agy`） | Tier 2 强制 `pending_confirmation` 二次确认、固定 `argv` 与 120s 超时限额 |
+| **系统管家** | 3 秒硬件遥测、白名单软件启停、安全目录文件整理、后台调度查看 | 文件整理强制 **Dry-Run 预览 → 执行 → 一键回滚**，严禁永久删除 |
+
+### 5. 分层解耦与构建性能优化
+- 全项目 AST 依赖审计实现 **0 Python 循环依赖**、**0 TypeScript 循环依赖**、**0 UTF-8 BOM**；
+- 引入 `core/runtime_hooks.py` 与 `config.register_setting_reader` 解耦内核双向依赖，`memory/` 严格仅依赖 `core/`；
+- 前端 5 大抽屉面板采用 `React.lazy` 懒加载并配置 Vite `manualChunks`（`vendor-react`、`engine-visual`），首屏主包体积缩减 **61.1%**（`408.87 kB → 159.01 kB`）。
 
 ---
 
 ## 技术架构
 
 ```text
-┌───────────────────────────────────────────────────────────────────┐
-│  前端界面 app/（React 18 + TypeScript + Vite + CSS Modules）        │
-│  · 2.5D 地球仪引擎（WebGL1 / Canvas 2D）· 圆弧布局引擎               │
-│  · 对话富卡片（生活 / 消费 / 资讯 / 健康 / 记忆提示 / 任务确认）       │
-│  · 右侧无边框渐进披露抽屉（记忆 / 资讯 / 健康 / 管家）                 │
-└──────────────────────────┬───────────────────────▲────────────────┘
-                           │ REST /api/*           │ WebSocket /ws/events
-                           ▼                       │（telemetry / reminder / task_progress）
-┌───────────────────────────────────────────────────────────────────┐
-│  本地后端 core/（FastAPI + Uvicorn @ 127.0.0.1:18765 + APScheduler）│
-├──────────────────────────┬───────────────────────┬────────────────┤
-│  voice/（语音与对话）      │  memory/（长期记忆）    │  modules/（业务）│
-│  · MiniMax TTS + 缓存    │  · 用户画像 profile    │  · 遥测 & 简报  │
-│  · faster-whisper ASR    │  · FTS5 全文记忆库     │  · 提醒引擎     │
-│  · MiniMax 对话与记忆提取 │  · 会话历史 & JSON 导出 │  · 生活/消费/资讯│
-│                          │                       │  · 健康/办事/管家│
-└──────────────────────────┴───────────┬───────────┴────────────────┘
-                                       ▼
-                     data/dongchen.db（SQLite WAL + FTS5）
-                     data/voice_cache/（SHA256 音频缓存）
+┌────────────────────────────────────────────────────────────────────────────┐
+│  原生桌面壳 desktop/（Tauri v2 · macOS Apple Silicon · Ed25519 OTA）        │
+│  ┌──────────────────────────────────────────────────────────────────────┐  │
+│  │ 前端 app/（React 18 + TS + Vite · 懒加载抽屉 · WebGL1/Canvas2D HUD） │  │
+│  │ · 2.5D 地球仪 & 1:1 缩放联动光环 · 两幕启动自检 · 直线 CommandDock    │  │
+│  │ · 记忆森林工作台（树谱/前瞻雷达/指向器调试/休眠链/Sleep-Time 触发）   │  │
+│  └──────────────────────────┬────────────────────────▲──────────────────┘  │
+└─────────────────────────────┼────────────────────────┼─────────────────────┘
+                              │ REST /api/*            │ WebSocket /ws/events
+                              ▼                        │（telemetry/reminder/anticipation/update）
+┌────────────────────────────────────────────────────────────────────────────┐
+│  本地后端 core/（FastAPI + Uvicorn @ 127.0.0.1:18765 + APScheduler）        │
+├──────────────────────┬──────────────────────────────────┬──────────────────┤
+│  memory/（认知记忆）  │  voice/（语音调度与对话）         │  modules/（业务） │
+│  · neuro_engine.py   │  · dispatcher.py 优先调度         │  · briefing/提醒  │
+│  · model_router.py   │  · tts.py 分级缓存+26条黄金预热    │  · 生活/消费/资讯 │
+│  · extractor.py      │  · chat.py / asr.py / scripts.py  │  · 健康/办事/管家 │
+│  · store/profile/ctx │                                  │  · cloud_push.py │
+└──────────┬───────────┴───────────────┬──────────────────┴────────┬─────────┘
+           ▼                           ▼                           ▼
+ data/dongchen.db               data/voice_cache/          cloud_push/（可选云端 SSE）
+（SQLite WAL + FTS5 + 认知图谱） （分级冷启动音频缓存）       （Ed25519 签名 OTA 分发）
 ```
 
 ---
@@ -85,32 +166,33 @@
 
 ```text
 dongchen-advisor/
-├── README.md                 # 项目说明与快速启动指南
-├── requirements.txt          # Python 后端依赖
-├── .env.example              # 环境变量配置模板（绝不提交真实 .env）
-├── .gitignore                # 忽略密钥、运行数据、缓存与构建产物
-├── app/                      # 前端应用（React 18 + TS + Vite）
-│   ├── src/
-│   │   ├── components/       # DailyHud、GlobeCore、ChatPanel、DrawerPanel、cards/、panels/
-│   │   ├── lib/              # globeEngine.ts（2.5D 地球仪）、arcGeometry.ts（圆弧布局）
-│   │   ├── assets/motion/    # 动效曲线、唤醒涟漪素材与动效规范
-│   │   ├── hooks/            # useAudioPlayer、useVoiceRecorder
-│   │   ├── services/         # REST API 封装与 WebSocket 客户端
-│   │   ├── styles/           # 语义色阶 Token 与全局样式
-│   │   └── types/            # TypeScript 数据契约（dongchen.ts）
-│   └── globe/                # 原始 2.5D 地球仪独立原型（保留参考）
-├── core/                     # FastAPI 应用入口、配置、SQLite 初始化、成本账本、WS Hub
-├── voice/                    # 东辰人设、台词引擎、MiniMax TTS/对话、本地 ASR、记忆提取
-├── memory/                   # 用户画像、FTS5 长期记忆库、会话历史与导出路由
-├── modules/                  # 遥测、每日简报、提醒引擎、生活/消费/资讯/健康、办事路由、系统管家
-├── tests/                    # pytest 单元测试与阶段冒烟脚本
+├── README.md                          # 项目说明与快速启动指南
+├── requirements.txt                   # Python 后端依赖
+├── pytest.ini                         # Pytest 测试配置
+├── .env.example                       # 环境变量配置模板（绝不提交真实 .env）
+├── memory/                            # ★ 神经时态认知记忆森林核心包
+│   ├── neuro_engine.py                #   Fast-Zep 双时态、2 跳定向 PPR、A-MEM 预热、Sleep-Time 巩固与前瞻引擎
+│   ├── model_router.py                #   三槽位外接模型路由（embed / fast / deep）与 192 维本地语义回退
+│   ├── extractor.py                   #   自然语言规则提取、疑问/假设过滤与去重
+│   ├── context.py                     #   对话上下文构建（融合定向召回、安全锚点、休眠链与前瞻触发）
+│   ├── store.py / profile.py / history.py / router.py
+├── core/                              # FastAPI 入口、SQLite 图谱初始化、设置中心、成本账本、WS Hub、runtime_hooks
+├── voice/                             # 东辰人设、台词库与 26 条黄金语料、优先语音调度、分级 TTS 缓存、离线 ASR
+├── modules/                           # 遥测、简报、提醒、生活/消费/资讯/健康、办事路由、系统管家、云端推送客户端
+├── app/                               # 前端应用（React 18 + TS + Vite + CSS Modules）
+│   └── src/
+│       ├── components/                #   GlobeCore、BootRitualOverlay、CommandDock、NeuralVeinCanvas、UpdateBanner、panels/
+│       ├── lib/                       #   globeEngine、arcGeometry、bootChoreography、neuralVeinEngine、silkDustEngine
+│       ├── assets/art/                #   Tassel-Silver 全息光环、启动星盘、自检脉冲弧与触点美术素材
+│       └── services/                  #   REST API、WebSocket 与 Tauri desktopBridge
+├── desktop/                           # Tauri v2 原生桌面端（Rust 宿主、Sidecar 托管、Updater 插件）
+├── cloud_push/                        # 独立轻量云端 SSE 推送与 OTA 发版服务端（FastAPI + Dockerfile）
+├── scripts/                           # PyInstaller spec、macOS 打包脚本（build-mac.sh）与签名发布脚本（publish-mac.sh）
+├── tests/                             # 98 项后端单元与集成测试（零外部 API 消耗）
 └── docs/
-    ├── api-contract.md       # 前后端 REST & WebSocket 接口契约
-    ├── ui-tokens.md          # 语义色阶与 WCAG 对比度实测记录
-    ├── shots/                # 各阶段无头浏览器实测截图
-    ├── planning/             # 产品规划书（PLAN-v2.md、PLAN.md）与分阶段提示词（PROMPTS.md）
-    ├── tasks/                # 各阶段开发任务书归档（TASK-*.md）
-    └── reports/              # 各阶段验收报告归档
+    ├── neuro-memory-architecture.md   # ★ 神经时态认知记忆森林架构详解
+    ├── api-contract.md                # 前后端 REST & WebSocket 接口契约
+    └── ui-tokens.md / planning/ / tasks/ / reports/ / shots/
 ```
 
 ---
@@ -118,108 +200,91 @@ dongchen-advisor/
 ## 快速开始
 
 ### 环境要求
-- **操作系统**：Windows 10 / 11（久坐与全屏静默检测依赖 Win32 API；核心接口亦支持跨平台运行与降级）
+- **操作系统**：macOS 13+（Apple Silicon 原生 Tauri 打包）或 Windows 10/11 / Linux（开发运行）
 - **Python**：3.11 或以上
-- **Node.js**：18 或以上
+- **Node.js**：18 或以上（构建桌面客户端还需 Rust 工具链）
 
-### 1. 克隆仓库
+### 1. 克隆仓库并安装后端
 
-```powershell
+```bash
 git clone git@github.com:usmmc/dongchen-advisor.git
 cd dongchen-advisor
-```
 
-### 2. 配置后端并启动（窗口 1）
-
-```powershell
-# 创建并激活虚拟环境
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# 复制环境变量模板（零 Key 也可直接启动运行）
-Copy-Item .env.example .env
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
 
 # 启动本地后端服务（仅监听 127.0.0.1:18765）
-.\.venv\Scripts\python.exe -m uvicorn core.main:app --host 127.0.0.1 --port 18765
+.venv/bin/uvicorn core.main:app --host 127.0.0.1 --port 18765
 ```
 
-> 首次使用离线语音输入（ASR）时，`faster-whisper` 会按 `ASR_MODEL` 自动下载对应模型（`small` 约 460 MB）；不录音也可全程纯文字使用。
+### 2. 启动前端界面
 
-### 3. 启动前端界面（窗口 2）
-
-```powershell
+```bash
 cd app
 npm install
 npm run dev
 ```
 
-### 4. 打开应用
-- **完整前后端联调模式**：`http://127.0.0.1:5173/`
-- **纯前端离线演示模式（Mock 数据，无需启动后端）**：`http://127.0.0.1:5173/?demo=1`
-- 首次进入若浏览器拦截音频自动播放，点击地球仪下方的「唤醒东辰」即可解锁当前会话语音。
+- **完整联调模式**：`http://127.0.0.1:5173/`
+- **纯前端离线演示模式**：`http://127.0.0.1:5173/?demo=1`
+
+### 3. 构建 macOS Apple Silicon 桌面安装包（可选）
+
+```bash
+./scripts/build-mac.sh
+# 若已部署 cloud_push 服务端并配置签名环境变量，可一键推送签名 OTA 更新：
+./scripts/publish-mac.sh --notes "发布说明"
+```
 
 ---
 
-## 环境变量说明
+## 核心环境变量说明
 
-完整模板见 [`.env.example`](.env.example)。**所有外部 API Key 均非必填**，未配置时自动按如下规则降级：
+完整模板见 [`.env.example`](.env.example)。**所有外部 API Key 均非必填**，未配置时全部自动离线降级：
 
-| 变量名 | 默认值 | 说明 | 未配置时的降级行为 |
-|---|---|---|---|
-| `CITY` | `昆明` | 天气简报与生活推荐默认城市 | 使用内置国内常见城市经纬度映射 |
-| `QWEATHER_HOST` / `QWEATHER_KEY` | 空 | 和风天气专属域名（不含协议）与 API Key | 自动改用免 Key Open-Meteo 实时天气 |
-| `AMAP_API_KEY` | 空 | 高德 Web 服务 Key（生活顾问 POI） | 返回免 Key 通用建议 + 高德地图跳转链接 |
-| `MINIMAX_API_KEY` / `MINIMAX_GROUP_ID` | 空 | MiniMax 语音（TTS）与对话（Chat）密钥 | TTS 降级为 `pyttsx3`/纯字幕；对话降级为本地记忆兜底回复 |
-| `MINIMAX_TTS_MODEL` / `MINIMAX_TTS_URL` | `speech-02-hd` | MiniMax TTS 模型与自定义接口地址 | 使用官方默认端点 |
-| `MINIMAX_CHAT_MODEL` / `MINIMAX_CHAT_URL` | `MiniMax-M3` | MiniMax 文本对话模型与自定义接口地址 | 使用官方默认端点 |
-| `TTS_SPEED` | `1.0` | 语音播报语速 | — |
-| `ASR_MODEL` | `small` | 本地 `faster-whisper` 模型规模 | 仅在触发录音时按需加载 |
-| `DND_START` / `DND_END` / `SLEEP_AT` | `23:30` / `08:00` / `23:30` | 免打扰时段与晚睡提醒时间 | — |
-| `SEDENTARY_MINUTES` / `COOLDOWN_MINUTES` | `50` / `45` | 久坐提醒阈值与同类提醒冷却分钟数 | — |
-| `*_ENABLED` | `true` | `SEDENTARY` / `SLEEP` / `WATER` / `SCHEDULE` 提醒开关 | — |
-| `TTS_DAILY_LIMIT` / `TTS_MONTHLY_LIMIT` / `CODEX_DAILY_LIMIT` | `3000` / `90000` / `5` | 语音日/月计费字数上限与 Codex 日调用上限 | 达 80% 提示预警，超限自动拒绝/降级 |
-
----
-
-## 安全与隐私边界
-
-- **纯本地数据存储**：后端仅绑定回环地址 `127.0.0.1:18765`，记忆库、对话历史、健康打卡与语音缓存全部保存在本地 `data/` 目录（已在 `.gitignore` 中忽略）。
-- **只建议、不代付**：消费与生活顾问只输出结构化对比与主流平台搜索链接，绝不自动下单或保存支付凭据。
-- **办事任务二次确认**：触发本机 CLI（`codex` / `mcode` / `agy`）前必须生成 `pending_confirmation` 确认卡，用户确认后以固定 `argv` 启动子进程（杜绝 Shell 注入），并受 120 秒超时与预算上限保护。
-- **可回滚的文件整理**：系统管家禁止操作 `Windows`、`Program Files` 及当前用户主目录根路径，整理前强制生成 Dry-Run 移动预览并写入 `file_op_logs`，随时支持一键回滚，严禁自动永久删除文件。
+| 变量分组 | 代表变量 | 说明与降级行为 |
+|---|---|---|
+| **MiniMax 语音与对话** | `MINIMAX_API_KEY`, `MINIMAX_TTS_MODEL`, `MINIMAX_CHAT_MODEL`, `TTS_WARMUP_ON_BOOT` | 留空时 TTS 降级本地语音/纯字幕，对话走本地记忆兜底；支持启动后预热 26 条高频黄金语料 |
+| **记忆三槽位模型路由** | `MEMORY_EMBED_*`, `MEMORY_FAST_*`, `MEMORY_DEEP_*` | 可独立配置 Embedding / 快思考 / 深思考端点与模型；无配置时自动回退 192 维本地语义哈希与规则综合 |
+| **主动预判与睡眠巩固** | `PROACTIVE_VOICE_ENABLED`, `PROACTIVE_WILLINGNESS_THRESHOLD`, `SLEEP_CONSOLIDATE_TIME` | 控制前瞻语音开口开关、意愿度阈值（默认 `0.55`）与每日 Sleep-Time 巩固时刻（默认 `03:15`） |
+| **天气与生活服务** | `CITY`, `QWEATHER_HOST`, `QWEATHER_KEY`, `AMAP_API_KEY` | 缺省自动改用免 Key Open-Meteo 与高德外链推荐 |
+| **云端推送与 OTA** | `CLOUD_PUSH_ENABLED`, `CLOUD_PUSH_URL`, `CLOUD_PUSH_TOKEN`, `UPDATE_MANIFEST_URL` | 连接自建 `cloud_push/` 服务接收实时推送与签名更新；未配置时静默跳过 |
+| **提醒与预算限额** | `DND_START`, `DND_END`, `TTS_DAILY_LIMIT`, `TTS_MONTHLY_LIMIT`, `CODEX_DAILY_LIMIT` | 保护免打扰时段与日/月额度上限 |
 
 ---
 
 ## 开发测试与校验
 
-```powershell
-# 后端单元测试（全部使用隔离临时数据库与 Mock，零 API 额度消耗）
-.\.venv\Scripts\python.exe -m pytest -q
+```bash
+# 后端单元测试（98 项，全量使用隔离临时 SQLite 与 Mock，零 API 消耗）
+.venv/bin/pytest -q
 
 # 后端静态代码检查
-.\.venv\Scripts\python.exe -m ruff check core memory modules voice tests
+.venv/bin/ruff check core memory modules voice tests scripts cloud_push
 
 # 前端类型检查与生产构建
-cd app
-npm run build
+cd app && npm run build
+
+# Tauri Rust 桌面宿主单元测试
+cd desktop/src-tauri && cargo test
 ```
 
 ---
 
 ## 路线图
 
-- [x] **阶段 1**：居中 2.5D 地球仪 HUD 原型与语义色阶 Token
-- [x] **阶段 2**：FastAPI 本地大脑、硬件自检、天气简报、主动提醒引擎、MiniMax TTS/缓存与离线 ASR
-- [x] **阶段 3**：SQLite FTS5 长期记忆、陪聊引擎、生活/消费/资讯/健康顾问、受控办事路由、系统管家与无边框三段圆弧 HUD 集成
-- [ ] **阶段 4**：完整可视化设置中心（免打扰、预算阈值、白名单软件、开机自启）、Tauri v2 Windows 桌面安装包与系统托盘托管
+- [x] **阶段 1–3**：2.5D 地球仪 HUD、FastAPI 本地大脑、主动提醒、生活/消费/资讯/健康/受控办事/系统管家
+- [x] **v0.2.0**：Tassel-Silver 全息四向停靠 HUD、MiniMax 优先语音调度、macOS Apple Silicon Tauri v2 桌面端、自建云端 SSE 推送与 Ed25519 签名 OTA
+- [x] **v0.3.0**：**神经时态认知记忆森林**（Fast-Zep 双时态 + 定向 PPR 指向器 + A-MEM 突触预热 + Letta Sleep-Time 六阶段巩固 + Mem0 六类前瞻引擎 + 三槽位模型路由）、TTS 高频冷启动分级缓存、缩放联动光环、直线指令栏、两幕电影级启动自检与全仓零循环依赖解耦
+- [ ] **后续规划**：可选 HTTPS 域名与 TLS 反向代理加固、跨平台 Windows/Linux Tauri 打包分发、更多前瞻场景因子联动
 
 ---
 
 ## 相关文档
 
+- **★ 神经时态认知记忆森林架构详解**：[`docs/neuro-memory-architecture.md`](docs/neuro-memory-architecture.md)
 - **接口契约**：[`docs/api-contract.md`](docs/api-contract.md)
+- **云端推送服务部署指南**：[`cloud_push/README.md`](cloud_push/README.md)
 - **视觉 Token 与对比度规范**：[`docs/ui-tokens.md`](docs/ui-tokens.md)
-- **动效规范与素材说明**：[`app/src/assets/motion/README.md`](app/src/assets/motion/README.md)
-- **产品执行计划书（v2.0）**：[`docs/planning/PLAN-v2.md`](docs/planning/PLAN-v2.md)
-- **各阶段开发任务书**：[`docs/tasks/`](docs/tasks/)
-- **各阶段验收报告与实测截图**：[`docs/reports/`](docs/reports/) · [`docs/shots/`](docs/shots/)
+- **产品执行计划书与历史验收报告**：[`docs/planning/`](docs/planning/) · [`docs/reports/`](docs/reports/)

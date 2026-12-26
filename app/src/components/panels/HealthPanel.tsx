@@ -9,7 +9,7 @@ import type {
   HealthKind,
   HealthSummaryResponse
 } from '../../types/dongchen';
-import { PlusIcon, UndoIcon } from '../Icons';
+import { UndoIcon } from '../Icons';
 import styles from './Panels.module.css';
 
 interface HealthPanelProps {
@@ -243,7 +243,6 @@ export function HealthPanel({ refreshKey }: HealthPanelProps) {
                 disabled={busyKind !== null}
                 onClick={() => void handleCheckin('water', 1)}
               >
-                <PlusIcon size={12} />
                 <span>{busyKind === 'water' ? '打卡中…' : '喝水 +1'}</span>
               </button>
               <button
@@ -252,7 +251,6 @@ export function HealthPanel({ refreshKey }: HealthPanelProps) {
                 disabled={busyKind !== null}
                 onClick={() => void handleCheckin('exercise', 15)}
               >
-                <PlusIcon size={12} />
                 <span>运动 +15 分</span>
               </button>
               <button
@@ -261,7 +259,6 @@ export function HealthPanel({ refreshKey }: HealthPanelProps) {
                 disabled={busyKind !== null}
                 onClick={() => void handleCheckin('stretch', 1)}
               >
-                <PlusIcon size={12} />
                 <span>活动 +1</span>
               </button>
               <button
@@ -274,7 +271,7 @@ export function HealthPanel({ refreshKey }: HealthPanelProps) {
               </button>
             </div>
 
-            <div className={styles.rowBetween}>
+            <div className={styles.row}>
               <label className={styles.label} htmlFor="health-backfill-date">
                 补录日期（留空为今天）
               </label>
@@ -282,7 +279,7 @@ export function HealthPanel({ refreshKey }: HealthPanelProps) {
                 id="health-backfill-date"
                 type="date"
                 className={styles.input}
-                style={{ width: '150px', flex: '0 0 auto' }}
+                style={{ width: '158px', flex: '0 0 auto' }}
                 value={customDate}
                 onChange={(e) => setCustomDate(e.target.value)}
               />
@@ -300,7 +297,7 @@ export function HealthPanel({ refreshKey }: HealthPanelProps) {
 
         {recentLogs.length === 0 ? (
           <div className={styles.emptyState}>
-            本次尚未点击打卡。也可以直接在底部输入框对东辰说“刚喝了一杯水”自动入库。
+            本次尚未点击打卡。点击上方按钮即可实时记入，或返回主界面告诉东辰“刚喝了一杯水”自动入库。
           </div>
         ) : (
           <div className={styles.list}>

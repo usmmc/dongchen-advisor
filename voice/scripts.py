@@ -21,7 +21,7 @@ SPRING_FESTIVAL = {
     2029: (2, 13),
     2030: (2, 3),
 }
-FALLBACK_HOLIDAYS = {
+HOLIDAYS = {
     "01-01": "元旦",
     "02-14": "情人节",
     "03-08": "妇女节",
@@ -32,6 +32,7 @@ FALLBACK_HOLIDAYS = {
     "12-24": "平安夜",
     "12-25": "圣诞节",
 }
+FALLBACK_HOLIDAYS = HOLIDAYS
 HOLIDAY_LINES = {
     "平安夜": "今晚平安夜，先生，记得吃个苹果。",
     "圣诞节": "先生，圣诞快乐。",
@@ -85,12 +86,7 @@ def period(now=None):
 
 
 def _holidays():
-    try:
-        from modules.briefing import HOLIDAYS
-
-        return HOLIDAYS
-    except Exception:  # noqa: BLE001 - 台词引擎需可独立运行
-        return FALLBACK_HOLIDAYS
+    return HOLIDAYS
 
 
 def holiday_name(now=None, birthday=None):
@@ -319,3 +315,12 @@ def reminder_line(category="schedule", title=None, now=None, variant=None):
     else:
         index = now.toordinal() % len(templates)
     return clip(templates[index], REMINDER_MAX_CHARS)
+
+# Stable phrases worth pinning for instant first-run speech.
+GOLDEN_PHRASES = tuple(dict.fromkeys(
+    list(GREETINGS.values()) + list(HOLIDAY_LINES.values()) +
+    [line for group in REMINDERS.values() for line in group] + [
+        '先生，我在。','好的，先生。','收到，已为您记下。',
+        '今天没有待办，节奏自己把握。','本机状态正常。','先生，东辰语音通道已就绪。'
+    ]
+))

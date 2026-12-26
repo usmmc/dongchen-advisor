@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   applySysAdminFiles,
   createReminder,
@@ -10,6 +10,7 @@ import {
   fetchSysAdminJobs,
   fetchTasks,
   formatLocalIsoWithOffset,
+  importRemindersIcs,
   previewSysAdminFiles,
   rollbackSysAdminFiles,
   runSysAdminAppAction,
@@ -76,10 +77,12 @@ export function SysAdminPanel({
   const [taskTool, setTaskTool] = useState<TaskTool>('codex');
   const [creatingTask, setCreatingTask] = useState(false);
 
-  // 新增提醒
+  // 新增提醒与 ICS 导入
   const [reminderTitle, setReminderTitle] = useState('');
   const [reminderMinutes, setReminderMinutes] = useState(30);
   const [creatingReminder, setCreatingReminder] = useState(false);
+  const [importingIcs, setImportingIcs] = useState(false);
+  const icsInputRef = useRef<HTMLInputElement | null>(null);
 
   const [notice, setNotice] = useState<{
     level: 'ok' | 'warn' | 'error';
@@ -655,7 +658,55 @@ export function SysAdminPanel({
           <h3 className={styles.sectionTitle}>
             提醒管理（{reminders.length} 条）
           </h3>
-          <span className={styles.sectionMeta}>调度作业 {jobs.length} 项</span>
+          <div className={styles.row}>
+            <span className={styles.sectionMeta}>调度作业 {jobs.length} 项</span>
+            <input
+              ref={icsInputRef}
+              type="file"
+              accept=".ics,text/calendar"
+              className="sr-only"
+              aria-label="选择 ICS 日历或课表文件导入提醒"
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file || importingIcs) return;
+                setImportingIcs(true);
+                setNotice(null);
+                void file
+                  .text()
+                  .then((text) => importRemindersIcs(text))
+                  .then((res) => {
+                    if (res.reminders.length > 0) {
+                      setReminders((prev) => [...res.reminders, ...prev]);
+                    }
+                    setNotice({
+                      level: 'ok',
+                      text: `ICS 日历导入完成：新增 ${res.imported} 条提醒${
+                        res.skipped > 0 ? `（跳过 ${res.skipped} 条已过期日程）` : ''
+                      }。`
+                    });
+                  })
+                  .catch((err: unknown) => {
+                    setNotice({
+                      level: 'error',
+                      text:
+                        err instanceof Error
+                          ? `导入 ICS 失败：${err.message}`
+                          : '导入 ICS 失败'
+                    });
+                  })
+                  .finally(() => setImportingIcs(false));
+              }}
+            />
+            <button
+              type="button"
+              className={styles.btnGhost}
+              disabled={importingIcs}
+              onClick={() => icsInputRef.current?.click()}
+            >
+              {importingIcs ? '导入中…' : '导入 .ics 日历'}
+            </button>
+          </div>
         </div>
 
         <form className={styles.row} onSubmit={handleCreateReminder}>

@@ -2,8 +2,18 @@ import type {
   ChatMessage,
   ChatResponse,
   DailyBriefingResponse,
+  HealthSummaryResponse,
+  MemoryItem,
+  NewsFeedResponse,
+  NewsSubscription,
   ReminderEvent,
-  SystemHealthResponse
+  ReminderRule,
+  SettingsPayload,
+  SysAdminAppsResponse,
+  SysAdminJob,
+  SystemHealthResponse,
+  TaskRecord,
+  UserProfile
 } from '../types/dongchen';
 
 export function getTimeGreeting(date = new Date()): string {
@@ -255,5 +265,256 @@ export function buildMockChatReply(input: string): ChatResponse {
     replyText: `收到，先生。关于“${q}”，当前阶段 1 运行在本地演示模式，我先帮你记下意图。阶段 2 接通后端与记忆库后，我会结合你的历史偏好给出更精准的方案。`,
     voiceText: `收到，先生。我已经记下你的需求，当前是界面原型演示模式，随时可以继续测试其他指令。`,
     routeLabel: '日常陪聊 · Mock'
+  };
+}
+
+/* ===== 演示模式（?demo=1）完整抽屉数据 ===== */
+
+export function createMockProfile(): UserProfile {
+  return {
+    nickname: '先生',
+    city: '昆明',
+    dietary_preferences: ['清淡原味', '菌菇汤', '黑咖啡'],
+    taboos: ['香菜', '重辣', '深夜高糖'],
+    routines: ['23:30 准备休息', '午休 20 分钟', '傍晚散步 30 分钟'],
+    interests: ['AI 工程', '极简美学', '数字效率'],
+    notes: {}
+  };
+}
+
+export function createMockMemories(): MemoryItem[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 1,
+      category: 'taboo',
+      content: '不吃香菜与重辣，点餐推荐自动过滤',
+      tags: ['饮食', 'auto'],
+      importance: 5,
+      source: 'auto',
+      created_at: now,
+      updated_at: now
+    },
+    {
+      id: 2,
+      category: 'preference',
+      content: '下午偏好无糖美式或温热清茶，避免冰饮',
+      tags: ['饮品', '偏好'],
+      importance: 4,
+      source: 'manual',
+      created_at: now,
+      updated_at: now
+    },
+    {
+      id: 3,
+      category: 'fact',
+      content: '常驻云南昆明，关注本地晴雨温差与穿衣节奏',
+      tags: ['城市', '日常'],
+      importance: 4,
+      source: 'auto',
+      created_at: now,
+      updated_at: now
+    },
+    {
+      id: 4,
+      category: 'event',
+      content: '本周末计划短途出行，需要提前确认车票与酒店',
+      tags: ['日程'],
+      importance: 3,
+      source: 'manual',
+      created_at: now,
+      updated_at: now
+    }
+  ];
+}
+
+export function createMockHealthSummary(days = 7): HealthSummaryResponse {
+  const today = new Date();
+  const sampleWater = [7, 8, 6, 8, 7, 8, 5];
+  const sampleExercise = [25, 35, 15, 40, 20, 30, 15];
+  const sampleStretch = [4, 5, 3, 4, 4, 5, 3];
+  const daily = Array.from({ length: Math.min(30, Math.max(1, days)) }, (_, idx) => {
+    const offset = days - 1 - idx;
+    const d = new Date(today.getTime() - offset * 86400000);
+    const iso = d.toISOString().slice(0, 10);
+    const slot = idx % sampleWater.length;
+    return {
+      date: iso,
+      water: sampleWater[slot],
+      exercise: sampleExercise[slot],
+      stretch: sampleStretch[slot],
+      sleep: idx === days - 1 ? [{ id: 901, kind: 'sleep' as const, value: 7.5, created_at: `${iso}T07:45:00` }] : []
+    };
+  });
+  return {
+    days,
+    targets: { water: 8, exercise: 30, stretch: 4 },
+    today: daily[daily.length - 1],
+    daily
+  };
+}
+
+export function createMockNewsSubscriptions(): NewsSubscription[] {
+  return [
+    {
+      id: 1,
+      topic_type: 'news',
+      name: '36氪 · 科技快讯',
+      source_url: 'https://36kr.com/feed',
+      keywords: ['AI', '端侧智能', '效率'],
+      enabled: true
+    },
+    {
+      id: 2,
+      topic_type: 'news',
+      name: '少数派 · 数字生活',
+      source_url: 'https://sspai.com/feed',
+      keywords: ['桌面美学', '工作流'],
+      enabled: true
+    },
+    {
+      id: 3,
+      topic_type: 'market',
+      name: '财经晚报参考',
+      source_url: 'https://36kr.com/feed',
+      keywords: ['宏观', '黄金'],
+      enabled: true
+    }
+  ];
+}
+
+export function createMockNewsFeed(): NewsFeedResponse {
+  const now = new Date().toISOString();
+  return {
+    stale: false,
+    cached_at: now,
+    items: [
+      {
+        title: '本地端侧 AI 助理进入多模态低功耗常态化阶段',
+        summary: '新一代本地推理框架在桌面端实现更低内存占用与毫秒级语音响应，个人隐私数据可完全留存本机。',
+        published_at: '今天 14:20',
+        url: 'https://36kr.com/',
+        source: '36氪 · 科技快讯'
+      },
+      {
+        title: '无边框空间 HUD 交互设计：如何减少视觉噪点并提升专注力',
+        summary: '通过动态光场衰减与层级景深控制，让高密度工具界面在深空视觉下保持呼吸感与无障碍对比度。',
+        published_at: '今天 11:05',
+        url: 'https://sspai.com/',
+        source: '少数派 · 数字生活'
+      },
+      {
+        title: '个人知识库与 FTS5 长期记忆实践：让对话越用越懂你',
+        summary: '结合结构化画像与可控自动记事，既避免模型遗忘关键忌口，又保证每条记忆可审计、可随时撤销。',
+        published_at: '昨天 21:40',
+        url: 'https://sspai.com/',
+        source: '少数派 · 数字生活'
+      }
+    ]
+  };
+}
+
+export function createMockSysAdminApps(): SysAdminAppsResponse {
+  return {
+    allowed: ['notepad', 'calculator'],
+    running: [{ pid: 4820, name: 'notepad.exe' }]
+  };
+}
+
+export function createMockSysAdminJobs(): SysAdminJob[] {
+  const in3s = new Date(Date.now() + 3000).toISOString();
+  const in30s = new Date(Date.now() + 30000).toISOString();
+  return [
+    { id: 'telemetry_3s', next_run_time: in3s },
+    { id: 'network_probe_30s', next_run_time: in30s },
+    { id: 'reminder_tick_5s', next_run_time: in3s }
+  ];
+}
+
+export function createMockRemindersList(): ReminderRule[] {
+  const in30m = new Date(Date.now() + 30 * 60000).toISOString();
+  return [
+    {
+      id: 'demo-rem-1',
+      title: '起身活动并喝一杯温水',
+      at: in30m,
+      repeat: 'daily',
+      category: 'water',
+      enabled: true,
+      nextAt: in30m,
+      snoozeAt: null,
+      mutedOn: null
+    }
+  ];
+}
+
+export function createMockTasksList(): TaskRecord[] {
+  return [
+    {
+      id: 'dc8f2a91',
+      tool: 'codex',
+      task: '检查本机下载目录最近 7 天文档归类建议',
+      summary: '检查本机下载目录最近 7 天文档归类建议',
+      status: 'completed',
+      created_at: new Date(Date.now() - 3600000).toISOString(),
+      deadline: new Date(Date.now() - 3480000).toISOString(),
+      result: '演示记录：已生成可回滚整理方案，共 4 份文档待归档。'
+    }
+  ];
+}
+
+export function createMockSettings(): SettingsPayload {
+  return {
+    city: '昆明',
+    nickname: '先生',
+    tts_speed: 1.0,
+    tts_daily_limit: 3000,
+    tts_monthly_limit: 90000,
+    codex_daily_limit: 5,
+    dnd_start: '23:30',
+    dnd_end: '08:00',
+    sleep_at: '23:30',
+    sedentary_minutes: 50,
+    cooldown_minutes: 45,
+    sedentary_enabled: true,
+    sleep_enabled: true,
+    water_enabled: true,
+    schedule_enabled: true,
+    sysadmin_allowed_apps: ['notepad', 'calculator'],
+    available_apps: [
+      { id: 'notepad', label: '记事本' },
+      { id: 'calculator', label: '计算器' },
+      { id: 'code', label: 'VS Code' },
+      { id: 'explorer', label: '资源管理器' },
+      { id: 'edge', label: 'Edge 浏览器' },
+      { id: 'chrome', label: 'Chrome 浏览器' },
+      { id: 'wechat', label: '微信' }
+    ],
+    autostart_enabled: false,
+    autostart_supported: true,
+    minimax_api_key_configured: false,
+    minimax_api_key_hint: '',
+    minimax_group_id_configured: false,
+    minimax_group_id_hint: '',
+    minimax_tts_model: 'speech-02-hd',
+    minimax_tts_url: 'https://api.minimaxi.com/v1/t2a_v2',
+    minimax_chat_model: 'MiniMax-M3',
+    available_tts_models: [
+      'speech-02-hd',
+      'speech-02-turbo',
+      'speech-2.6-hd',
+      'speech-2.6-turbo'
+    ],
+    cloud_push_enabled: true,
+    cloud_push_url: '',
+    cloud_push_token_configured: false,
+    cloud_push_token_hint: '',
+    update_manifest_url: '',
+    app_version: '0.2.0',
+    data_dir: '~/Library/Application Support/com.dongchen.advisor',
+    available_cities: [
+      '昆明', '北京', '上海', '广州', '深圳', '杭州', '南京', '武汉',
+      '西安', '成都', '重庆', '天津', '苏州', '长沙', '郑州', '青岛', '厦门', '哈尔滨'
+    ]
   };
 }

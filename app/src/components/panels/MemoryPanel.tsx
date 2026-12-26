@@ -5,19 +5,27 @@ import {
   deleteMemory,
   exportMemories,
   fetchMemories,
+  fetchMemoryForest,
   fetchProfile,
+  submitAnticipationFeedback,
+  testMemoryRecall,
+  triggerSleepConsolidation,
   updateMemory,
-  updateProfile
+  updateProfile,
+  wipeMemoryNeuron
 } from '../../services/api';
 import type {
   MemoryCategory,
+  MemoryForestResponse,
   MemoryItem,
+  MemoryRecallResponse,
   UserProfile
 } from '../../types/dongchen';
 import {
   DownloadIcon,
   EditIcon,
   PlusIcon,
+  RefreshIcon,
   SearchIcon,
   TrashIcon
 } from '../Icons';
@@ -60,6 +68,12 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
   const [profileSaving, setProfileSaving] = useState(false);
 
   const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [forest, setForest] = useState<MemoryForestResponse | null>(null);
+  const [recallQuery, setRecallQuery] = useState('');
+  const [recallResult, setRecallResult] = useState<MemoryRecallResponse | null>(null);
+  const [recalling, setRecalling] = useState(false);
+  const [consolidating, setConsolidating] = useState(false);
+  const [showDormant, setShowDormant] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<MemoryCategory | ''>('');
@@ -86,9 +100,10 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [prof, mems] = await Promise.all([
+      const [prof, mems, forestData] = await Promise.all([
         fetchProfile(),
-        fetchMemories({ category: categoryFilter, q: searchQuery })
+        fetchMemories({ category: categoryFilter, q: searchQuery }),
+        fetchMemoryForest().catch(() => null)
       ]);
       setProfile(prof);
       setNickname(prof.nickname ?? '');
@@ -97,6 +112,7 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setTaboosText((prof.taboos ?? []).join('、'));
       setRoutinesText((prof.routines ?? []).join('、'));
       setMemories(mems);
+      setForest(forestData);
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -106,6 +122,84 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setLoading(false);
     }
   }, [categoryFilter, searchQuery]);
+
+  const handleRunSleepConsolidation = async () => {
+    if (consolidating) return;
+    setConsolidating(true);
+    setNotice(null);
+    try {
+      const report = await triggerSleepConsolidation();
+      const latest = await fetchMemoryForest().catch(() => null);
+      if (latest) setForest(latest);
+      setNotice({
+        level: 'ok',
+        text: `Sleep-Time 整理完成：补齐向量 ${report.backfilled} · 衰减 ${report.decayed} · 习惯 ${report.habits_updated} · 新增预判 ${report.anticipations_created}${report.split_trees.length > 0 ? ` · 新分裂子树 ${report.split_trees.join(', ')}` : ''}`
+      });
+    } catch (err: unknown) {
+      setNotice({
+        level: 'error',
+        text: err instanceof Error ? `夜间整理执行失败：${err.message}` : '夜间整理执行失败'
+      });
+    } finally {
+      setConsolidating(false);
+    }
+  };
+
+  const handleRecallTest = async (e: FormEvent) => {
+    e.preventDefault();
+    const q = recallQuery.trim();
+    if (!q || recalling) return;
+    setRecalling(true);
+    setNotice(null);
+    try {
+      const res = await testMemoryRecall(q);
+      setRecallResult(res);
+    } catch (err: unknown) {
+      setNotice({
+        level: 'error',
+        text: err instanceof Error ? `指向器召回测试失败：${err.message}` : '指向器召回测试失败'
+      });
+    } finally {
+      setRecalling(false);
+    }
+  };
+
+  const handleAnticipationFeedback = async (
+    triggerId: string,
+    feedback: 'accepted' | 'dismissed'
+  ) => {
+    try {
+      await submitAnticipationFeedback(triggerId, feedback);
+      const latest = await fetchMemoryForest().catch(() => null);
+      if (latest) setForest(latest);
+      setNotice({
+        level: 'ok',
+        text:
+          feedback === 'accepted'
+            ? '已采纳该预判，东辰将适当降低同类提醒的打扰成本权重。'
+            : '已记录忽略反馈，东辰将自动调高同类打扰阈值，减少打扰。'
+      });
+    } catch (err: unknown) {
+      setNotice({
+        level: 'error',
+        text: err instanceof Error ? `提交反馈失败：${err.message}` : '提交反馈失败'
+      });
+    }
+  };
+
+  const handleWipeDormantNeuron = async (neuronId: string) => {
+    try {
+      await wipeMemoryNeuron(neuronId);
+      const latest = await fetchMemoryForest().catch(() => null);
+      if (latest) setForest(latest);
+      setNotice({ level: 'ok', text: '已彻底抹除该休眠神经元及其关联纤维。' });
+    } catch (err: unknown) {
+      setNotice({
+        level: 'error',
+        text: err instanceof Error ? `彻底抹除失败：${err.message}` : '彻底抹除失败'
+      });
+    }
+  };
 
   useEffect(() => {
     void loadData();
@@ -261,6 +355,184 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
         >
           {notice.text}
         </div>
+      )}
+
+      {/* 0. 神经时态认知记忆森林 & 主动预判雷达 */}
+      {forest && (
+        <section className={styles.section} aria-label="神经时态记忆森林与主动预判雷达">
+          <div className={styles.sectionHeader}>
+            <h3 className={styles.sectionTitle}>神经时态记忆森林 · 预判雷达</h3>
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              disabled={consolidating}
+              onClick={() => void handleRunSleepConsolidation()}
+            >
+              <RefreshIcon size={12} />
+              <span>{consolidating ? 'Sleep-Time 整理中…' : '立即 Sleep-Time 整理'}</span>
+            </button>
+          </div>
+
+          <div className={styles.chipRow}>
+            <span className={`${styles.badge} ${styles.badgeAccent}`}>
+              记忆树 {forest.trees.length} 棵
+            </span>
+            <span className={`${styles.badge} ${styles.badgeOk}`}>
+              活跃神经元 {forest.summary.active_neurons}
+            </span>
+            <span className={styles.badge}>
+              休眠连锁端 {forest.summary.dormant_neurons}
+            </span>
+            <span className={styles.badge}>
+              神经纤维 {forest.summary.total_fibers}
+            </span>
+            <span className={`${styles.badge} ${styles.badgeAccent}`}>
+              A-MEM 预热 {forest.summary.primed_capsules}
+            </span>
+            <span className={`${styles.badge} ${styles.badgeWarn}`}>
+              待触发预判 {forest.summary.pending_triggers}
+            </span>
+          </div>
+
+          {/* 领域记忆树分布 */}
+          <div className={styles.chipRow}>
+            {forest.trees.map((tree) => (
+              <span key={tree.id} className={styles.badge}>
+                {tree.name} · {tree.neuron_count} 节点 (v{tree.tree_version})
+              </span>
+            ))}
+          </div>
+
+          {/* 主动预判触发队列（带采纳/忽略闭环反馈） */}
+          {forest.anticipations.length > 0 && (
+            <div className={styles.list}>
+              {forest.anticipations.slice(0, 4).map((item) => (
+                <article key={item.id} className={styles.itemCard}>
+                  <div className={styles.rowBetween}>
+                    <div className={styles.row}>
+                      <span
+                        className={`${styles.badge} ${
+                          item.should_speak ? styles.badgeOk : styles.badgeWarn
+                        }`}
+                      >
+                        {item.should_speak ? '主动开口达标' : '静默预判'} · 意愿{' '}
+                        {item.willingness.toFixed(2)}
+                      </span>
+                      <span className={styles.itemMeta}>{item.title}</span>
+                    </div>
+                    <div className={styles.row}>
+                      <button
+                        type="button"
+                        className={styles.btnGhost}
+                        onClick={() => void handleAnticipationFeedback(item.id, 'accepted')}
+                      >
+                        采纳
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.btnGhost}
+                        onClick={() => void handleAnticipationFeedback(item.id, 'dismissed')}
+                      >
+                        忽略
+                      </button>
+                    </div>
+                  </div>
+                  <p className={styles.itemText}>{item.spoken_prompt}</p>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {/* 指向器多跳联想 & 连锁唤醒快速测试 */}
+          <form className={styles.row} onSubmit={(e) => void handleRecallTest(e)}>
+            <input
+              type="text"
+              className={styles.input}
+              placeholder="测试指向器联想或连锁唤醒（例：以前喝冰美式 / 下周去杭州）"
+              value={recallQuery}
+              onChange={(e) => setRecallQuery(e.target.value)}
+            />
+            <button
+              type="submit"
+              className={styles.btnSecondary}
+              disabled={!recallQuery.trim() || recalling}
+            >
+              <SearchIcon size={12} />
+              <span>{recalling ? '检索中…' : '联想实测'}</span>
+            </button>
+          </form>
+
+          {recallResult && (
+            <div className={styles.itemCard}>
+              <div className={styles.rowBetween}>
+                <span className={styles.itemMeta}>
+                  意图路由：{recallResult.intent} · 耗时 {recallResult.latency_ms} ms ·{' '}
+                  {recallResult.primed_hit ? '命中 A-MEM 预热捷径 O(1)' : '实时指向器 PPR 召回'}
+                </span>
+                <span className={styles.itemMeta}>
+                  活跃 {recallResult.active_memories.length} · 连锁唤醒 {recallResult.dormant_chain.length}
+                </span>
+              </div>
+              {recallResult.active_memories.slice(0, 4).map((m) => (
+                <p key={m.id} className={styles.itemText}>
+                  • [{m.category}] {m.content}
+                </p>
+              ))}
+              {recallResult.dormant_chain.length > 0 && (
+                <div className={styles.chipRow}>
+                  {recallResult.dormant_chain.map((d) => (
+                    <span key={d.id} className={`${styles.badge} ${styles.badgeWarn}`}>
+                      连锁唤醒（已失效）：{d.content}
+                      {d.superseded_by_content ? ` → 已被「${d.superseded_by_content}」替代` : ''}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Zep 双时态休眠连锁端列表（可随时彻底遗忘） */}
+          {forest.dormant_neurons.length > 0 && (
+            <div>
+              <button
+                type="button"
+                className={styles.btnGhost}
+                onClick={() => setShowDormant((v) => !v)}
+              >
+                {showDormant
+                  ? `收起休眠连锁旧记忆（${forest.dormant_neurons.length}）`
+                  : `查看休眠连锁旧记忆（${forest.dormant_neurons.length} 条，平时不干扰现状）`}
+              </button>
+              {showDormant && (
+                <div className={styles.list}>
+                  {forest.dormant_neurons.map((d) => (
+                    <article key={d.id} className={styles.itemCard}>
+                      <div className={styles.rowBetween}>
+                        <span className={`${styles.badge} ${styles.badgeWarn}`}>
+                          已失效 · 连锁端
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.btnGhost}
+                          onClick={() => void handleWipeDormantNeuron(d.id)}
+                        >
+                          <TrashIcon size={12} />
+                          <span>彻底遗忘</span>
+                        </button>
+                      </div>
+                      <p className={styles.itemText}>{d.content}</p>
+                      {d.superseded_by_content && (
+                        <span className={styles.itemMeta}>
+                          已被现行记忆替代：{d.superseded_by_content}
+                        </span>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       )}
 
       {/* 1. 用户画像编辑 */}

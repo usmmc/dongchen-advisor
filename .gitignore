@@ -25,3 +25,13 @@ dist/
 # OS & editor junk
 .DS_Store
 Thumbs.db
+
+# Desktop and PyInstaller
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+build/
+*.spec.bak
+*.key
+*.key.pub
+cloud_push/data/

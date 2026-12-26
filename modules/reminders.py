@@ -1,10 +1,12 @@
 import ctypes
+import re
 import sys
 from ctypes import wintypes as win
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from typing import Literal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import HTTPException
@@ -123,6 +125,68 @@ def upcoming(at, repeat, now):
         return None
     period = timedelta(days=1 if repeat == "daily" else 7)
     return (at + period * ((now - at) // period + 1)).isoformat()
+
+
+def parse_ics_events(ics_text: str):
+    """Parse the supported VEVENT subset from an RFC 5545 calendar."""
+    if not isinstance(ics_text, str) or not ics_text.strip():
+        return []
+    physical = ics_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = []
+    for line in physical:
+        if line.startswith((" ", "\t")) and lines:
+            lines[-1] += line[1:]
+        else:
+            lines.append(line)
+    events, current = [], None
+    for line in lines:
+        upper = line.upper()
+        if upper == "BEGIN:VEVENT":
+            current = {}
+        elif upper == "END:VEVENT" and current is not None:
+            events.append(current)
+            current = None
+        elif current is not None and ":" in line:
+            left, value = line.split(":", 1)
+            bits = left.split(";")
+            name = bits[0].upper()
+            params = {}
+            for bit in bits[1:]:
+                if "=" in bit:
+                    k, v = bit.split("=", 1)
+                    params[k.upper()] = v
+            current[name] = (value, params)
+    parsed = []
+    for event in events:
+        try:
+            raw_title = event["SUMMARY"][0]
+            title = raw_title.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\\\", "\\").strip()
+            raw, params = event["DTSTART"]
+            if len(raw) == 8:
+                stamp = datetime.combine(date(int(raw[:4]), int(raw[4:6]), int(raw[6:8])), datetime.min.time())
+            elif re.fullmatch(r"\d{8}T\d{6}Z", raw):
+                stamp = datetime.strptime(raw, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
+            elif re.fullmatch(r"\d{8}T\d{6}", raw):
+                stamp = datetime.strptime(raw, "%Y%m%dT%H%M%S")
+                if params.get("TZID"):
+                    stamp = stamp.replace(tzinfo=ZoneInfo(params["TZID"])).astimezone().replace(tzinfo=None)
+            else:
+                continue
+            rule = event.get("RRULE", ("", {}))[0].upper()
+            repeat = "once"
+            if rule:
+                fields = dict(part.split("=", 1) for part in rule.split(";") if "=" in part)
+                if fields.get("FREQ") == "DAILY":
+                    repeat = "daily"
+                elif fields.get("FREQ") == "WEEKLY":
+                    repeat = "weekly"
+                else:
+                    continue
+            if title:
+                parsed.append({"title": title, "at": stamp, "repeat": repeat})
+        except (KeyError, ValueError, TypeError):
+            continue
+    return parsed
 
 
 def rows():

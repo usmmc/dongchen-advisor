@@ -1,20 +1,31 @@
-from contextlib import asynccontextmanager
+import asyncio
+import os
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from core import config, cost, db
+from core import config, cost, db, runtime_hooks
+from core.settings import _valid_url
+from core.settings import router as settings_router
 from core.ws import Hub
+from memory import neuro_engine
 from memory.router import router as memory_router
 from modules import health as health_module
 from modules import life_advisor, news_advisor, shopping_advisor, sysadmin, task_router
 from modules.briefing import Briefing
-from modules.reminders import Action, Engine, Rule, find, rows
+from modules.cloud_push import CloudPushClient
+from modules.reminders import Action, Engine, Rule, find, parse_ics_events, quiet, rows
 from modules.telemetry import Health
+from voice import tts
 from voice.chat import ChatRequest
 from voice.chat import reply as chat_reply
+from voice.dispatcher import VoiceDispatcher
 from voice.router import router as voice_router
 
 hub = Hub()
@@ -23,27 +34,103 @@ hub = Hub()
 @asynccontextmanager
 async def lifespan(app):
     db.init()
+    neuro_engine.sync_legacy_memories()
     async with httpx.AsyncClient(timeout=5.0) as client:
         health = app.state.health = Health(client)
         engine = app.state.engine = Engine(hub.broadcast)
-        app.state.briefing = Briefing(health, engine)
+        briefing = app.state.briefing = Briefing(health, engine)
 
         async def telemetry():
             if hub.clients:
                 await hub.broadcast("telemetry", await health.read(live=True))
 
+        app.state.voice_dispatcher = VoiceDispatcher(hub.broadcast, client=client)
         engine.start()
         engine.scheduler.add_job(telemetry, "interval", seconds=3)
+
+        async def consolidate():
+            await asyncio.to_thread(neuro_engine.run_sleep_consolidation)
+
+        async def evaluate_triggers():
+            cached = briefing.cached if isinstance(briefing.cached, dict) else {}
+            upcoming = [
+                str(item.get("title") or "")
+                for item in rows()
+                if item.get("enabled")
+            ]
+            ctx = {
+                "city": cached.get("city") or "",
+                "weather_condition": cached.get("weatherCondition") or "",
+                "temperature_c": cached.get("temperatureC"),
+                "upcoming_titles": " ".join(upcoming[:10]),
+                "local_hour": datetime.now().hour,
+            }
+            await neuro_engine.dispatch_due_anticipations(
+                ctx,
+                broadcast=hub.broadcast,
+                voice_dispatcher=app.state.voice_dispatcher,
+                quiet=quiet(datetime.now()),
+            )
+
+        consolidate_at = config.clock("SLEEP_CONSOLIDATE_TIME", "03:15")
+        engine.scheduler.add_job(
+            consolidate,
+            "cron",
+            hour=consolidate_at.hour,
+            minute=consolidate_at.minute,
+            id="sleep-consolidation",
+            replace_existing=True,
+        )
+        engine.scheduler.add_job(
+            evaluate_triggers,
+            "interval",
+            minutes=15,
+            id="proactive-evaluation",
+            replace_existing=True,
+        )
         engine.scheduler.add_job(
             health.probe,
             "interval",
             seconds=30,
             next_run_time=datetime.now().astimezone(),
         )
+        app.state.cloud_push = CloudPushClient(
+            hub.broadcast, dispatcher=app.state.voice_dispatcher
+        )
+        app.state.cloud_push.start()
+
+        def _on_cloud_changed():
+            app.state.cloud_push.reconfigure()
+
+        def _on_city_changed():
+            briefing.expires = 0
+
+        runtime_hooks.clear()
+        runtime_hooks.register("cloud_push_config_changed", _on_cloud_changed)
+        runtime_hooks.register("city_changed", _on_city_changed)
+
+        async def _boot_tts_warmup():
+            await asyncio.sleep(18)
+            if not config.enabled("TTS_WARMUP_ON_BOOT") or not tts.api_key():
+                return
+            await tts.warmup_golden_phrases(client=client, limit=8)
+
+        warmup_task = (
+            asyncio.create_task(_boot_tts_warmup())
+            if config.enabled("TTS_WARMUP_ON_BOOT")
+            else None
+        )
         try:
             yield
         finally:
+            if warmup_task is not None and not warmup_task.done():
+                warmup_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await warmup_task
+            runtime_hooks.clear()
+            await app.state.cloud_push.shutdown()
             engine.scheduler.shutdown(wait=False)
+            await app.state.voice_dispatcher.shutdown()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -54,8 +141,40 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.websocket("/ws/events")(hub.listen)
-app.include_router(voice_router)
+app.router.routes.extend(voice_router.routes)
 app.include_router(memory_router)
+
+
+class UpdateCheck(BaseModel):
+    manifest_url: str | None = None
+
+
+class TestPushBody(BaseModel):
+    kind: Literal["message", "release_available"] = "message"
+    title: str = "云端测试推送"
+    message: str = "先生，云端推送通道工作正常。"
+    version: str = "0.2.1"
+    notes: str = "云端推送联调测试版本"
+    speak: bool = True
+
+
+@app.get("/api/cloud/status")
+async def cloud_status(request: Request):
+    return request.app.state.cloud_push.status()
+
+
+@app.post("/api/cloud/check-update")
+async def cloud_update(request: Request, body: UpdateCheck | None = None):
+    url = body.manifest_url if body else None
+    if url and not _valid_url(url):
+        raise HTTPException(422, "更新清单地址无效")
+    return await request.app.state.cloud_push.check_update(url)
+
+
+@app.post("/api/cloud/test-push")
+async def cloud_test(request: Request, body: TestPushBody | None = None):
+    return await request.app.state.cloud_push.simulate_push(**(body.model_dump() if body else {}))
+
 
 @app.post("/api/modules/tasks", status_code=202)
 async def create_task(body: task_router.TaskRequest):
@@ -69,7 +188,9 @@ async def list_tasks():
 
 @app.post("/api/modules/tasks/{task_id}/confirm")
 async def confirm_task(task_id: str, body: dict):
-    return await task_router.confirm(task_id, body.get("confirmed") is True, hub.broadcast)
+    return await task_router.confirm(
+        task_id, body.get("confirmed") is True, hub.broadcast
+    )
 
 
 @app.post("/api/modules/tasks/{task_id}/cancel")
@@ -84,7 +205,9 @@ async def sysadmin_apps():
 
 @app.post("/api/modules/sysadmin/apps/action")
 async def sysadmin_app_action(body: dict):
-    return await sysadmin.app_action(body.get("name", ""), body.get("action", ""), body.get("confirmed") is True)
+    return await sysadmin.app_action(
+        body.get("name", ""), body.get("action", ""), body.get("confirmed") is True
+    )
 
 
 @app.post("/api/modules/sysadmin/files/preview")
@@ -107,6 +230,12 @@ async def sysadmin_jobs(request: Request):
     return sysadmin.jobs(request.app.state.engine.scheduler)
 
 
+@app.get("/api/system/diagnostics")
+async def diagnostics(request: Request):
+    from memory.neuro_engine import forest
+    return {"memoryForest":forest(),"ttsCache":__import__('voice.tts',fromlist=['cache_stats']).cache_stats()}
+
+
 @app.get("/api/system/health")
 async def health(request: Request):
     return await request.app.state.health.read()
@@ -125,13 +254,21 @@ async def chat(body: ChatRequest):
 
 
 @app.post("/api/modules/life/recommend")
-async def life_recommend(body: dict):
-    return await life_advisor.recommend(body.get("query", ""), body.get("city"), body.get("budget"), body.get("category"))
+async def life_recommend(request: Request, body: dict):
+    return await life_advisor.recommend(
+        body.get("query", ""),
+        body.get("city"),
+        body.get("budget"),
+        body.get("category"),
+        request.app.state.health.client,
+    )
 
 
 @app.post("/api/modules/shopping/advise")
 async def shopping_advise(body: dict):
-    return shopping_advisor.advise(body.get("query", ""), body.get("budget"), body.get("scene"))
+    return shopping_advisor.advise(
+        body.get("query", ""), body.get("budget"), body.get("scene")
+    )
 
 
 @app.get("/api/modules/news/subscriptions")
@@ -150,12 +287,27 @@ async def news_subscription(body: dict):
 @app.patch("/api/modules/news/subscriptions/{sid}")
 async def patch_news_subscription(sid: int, body: dict):
     with db.connect() as con:
-        row = con.execute("SELECT * FROM news_subscriptions WHERE id=?", (sid,)).fetchone()
-        if not row: raise HTTPException(404, "订阅不存在")
-        updates = {k: body[k] for k in ("topic_type", "name", "source_url", "enabled") if k in body}
-        if "keywords" in body: updates["keywords"] = ",".join(body["keywords"]) if isinstance(body["keywords"], list) else str(body["keywords"])
+        row = con.execute(
+            "SELECT * FROM news_subscriptions WHERE id=?", (sid,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "订阅不存在")
+        updates = {
+            k: body[k]
+            for k in ("topic_type", "name", "source_url", "enabled")
+            if k in body
+        }
+        if "keywords" in body:
+            updates["keywords"] = (
+                ",".join(body["keywords"])
+                if isinstance(body["keywords"], list)
+                else str(body["keywords"])
+            )
         if updates:
-            con.execute(f"UPDATE news_subscriptions SET {', '.join(k + '=?' for k in updates)} WHERE id=?", (*updates.values(), sid))
+            con.execute(
+                f"UPDATE news_subscriptions SET {', '.join(k + '=?' for k in updates)} WHERE id=?",
+                (*updates.values(), sid),
+            )
     return next(x for x in news_advisor.subscriptions() if x["id"] == sid)
 
 
@@ -163,7 +315,8 @@ async def patch_news_subscription(sid: int, body: dict):
 async def delete_news_subscription(sid: int):
     with db.connect() as con:
         cur = con.execute("DELETE FROM news_subscriptions WHERE id=?", (sid,))
-    if not cur.rowcount: raise HTTPException(404, "订阅不存在")
+    if not cur.rowcount:
+        raise HTTPException(404, "订阅不存在")
 
 
 @app.get("/api/modules/news/feed")
@@ -176,14 +329,24 @@ async def health_checkin(body: dict):
     try:
         kind = body.get("kind")
         value = body.get("value", body.get("cups", body.get("minutes", 1)))
-        return health_module.checkin(kind, value, body.get("date"), **{k: v for k, v in body.items() if k not in {"kind", "value", "cups", "minutes", "date"}})
+        return health_module.checkin(
+            kind,
+            value,
+            body.get("date"),
+            **{
+                k: v
+                for k, v in body.items()
+                if k not in {"kind", "value", "cups", "minutes", "date"}
+            },
+        )
     except (TypeError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
 @app.delete("/api/modules/health/checkin/{item_id}", status_code=204)
 async def health_delete(item_id: int):
-    if not health_module.delete_checkin(item_id): raise HTTPException(404, "健康记录不存在")
+    if not health_module.delete_checkin(item_id):
+        raise HTTPException(404, "健康记录不存在")
 
 
 @app.get("/api/modules/health/summary")
@@ -211,6 +374,29 @@ async def create(request: Request, rule: Rule):
     return request.app.state.engine.write(rule)
 
 
+@app.post("/api/reminders/import-ics", status_code=201)
+async def import_ics(request: Request, body: dict):
+    text = body.get("ics_text")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(422, "ics_text 不能为空")
+    events = parse_ics_events(text)
+    if not events:
+        raise HTTPException(422, "没有有效日历事件")
+    imported, skipped, saved = 0, 0, []
+    now = datetime.now()
+    for event in events:
+        if event["repeat"] == "once" and event["at"] <= now:
+            skipped += 1
+            continue
+        try:
+            rule = Rule(title=event["title"], at=event["at"], repeat=event["repeat"])
+            saved.append(request.app.state.engine.write(rule))
+            imported += 1
+        except (HTTPException, ValueError):
+            skipped += 1
+    return {"imported": imported, "skipped": skipped, "reminders": saved}
+
+
 @app.patch("/api/reminders/{rid}")
 async def edit(request: Request, rid: str, changes: dict):
     return request.app.state.engine.patch(rid, changes)
@@ -226,7 +412,23 @@ async def action(request: Request, rid: str, body: Action):
     return request.app.state.engine.action(rid, body.action)
 
 
-if __name__ == "__main__":
+app.include_router(settings_router)
+
+
+dist = config.ROOT / "app" / "dist"
+if os.getenv("DONGCHEN_SERVE_STATIC") == "1" and (dist / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=dist, html=True), name="spa")
+
+
+def run_server():
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=18765)
+    uvicorn.run(
+        app,
+        host=os.getenv("DONGCHEN_HOST", "127.0.0.1"),
+        port=int(os.getenv("DONGCHEN_PORT", "18765")),
+    )
+
+
+if __name__ == "__main__":
+    run_server()

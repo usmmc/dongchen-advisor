@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { TASSEL_SILVER_ART } from '../assets/art';
 import {
   mountWakeRippleOverlay,
   type WakeOverlayController
@@ -12,14 +11,15 @@ import styles from './GlobeCore.module.css';
 
 interface GlobeCoreProps {
   state: AssistantState;
-  /** 居中态球心视口坐标与舞台尺寸（由 arcGeometry 统一计算） */
+  /** 居中态球心视口坐标与舞台尺寸 */
   cx: number;
   cy: number;
   stageSize: number;
   globeRadius: number;
-  /** 半屏贴边态：点击选项后迅速放大并贴靠被点击按钮所在一侧，仅露出一半饱满球体 */
+  /** 四向贴边态：点击左侧靠右、右侧靠左、上方靠下、下方靠上 */
   dockSide?: DockSide | null;
   dockCx?: number;
+  dockCy?: number;
   dockScale?: number;
   /** 每次递增触发一次地球仪方块唤醒涟漪 */
   wakeSignal?: number;
@@ -28,8 +28,18 @@ interface GlobeCoreProps {
   /** 浏览器拦截自动播放时的强调提示文案 */
   wakeBlocked?: boolean;
   onWakeClick?: () => void;
-  /** 可选向父级暴露复位与唤醒方法 */
-  onReady?: (controls: { resetView: () => void; triggerWake: () => void }) => void;
+  /** 是否处于奇点爆发前的隐藏态（电影级入场前 0.8 秒隐匿，随后随光爆铸造现身） */
+  concealed?: boolean;
+  /** 60fps 实时缩放回调（驱动外围环圈与文字零重渲染联动） */
+  onZoomFrame?: (liveZoom: number) => void;
+  /** 可选向父级暴露复位、唤醒、电影级启动与自检扫描控制 */
+  onReady?: (controls: {
+    resetView: () => void;
+    triggerWake: () => void;
+    playCinematicBoot: (durationMs?: number) => void;
+    setDiagnosticScan: (active: boolean, sweepAngleRad?: number) => void;
+    getZoom: () => number;
+  }) => void;
 }
 
 const STATE_COPY: Record<AssistantState, { label: string; hint: string }> = {
@@ -47,11 +57,14 @@ export function GlobeCore({
   globeRadius,
   dockSide = null,
   dockCx,
+  dockCy,
   dockScale = 1,
   wakeSignal = 0,
   showWakePrompt = false,
   wakeBlocked = false,
+  concealed = false,
   onWakeClick,
+  onZoomFrame,
   onReady
 }: GlobeCoreProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -59,10 +72,15 @@ export function GlobeCore({
   const rippleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<GlobeController | null>(null);
   const rippleRef = useRef<WakeOverlayController | null>(null);
+  const prevDockSideRef = useRef<DockSide | null>(dockSide);
+  const onZoomFrameRef = useRef(onZoomFrame);
+  onZoomFrameRef.current = onZoomFrame;
 
   useEffect(() => {
     if (!canvasRef.current || !stageRef.current) return;
-    const ctrl = mountGlobe(canvasRef.current, stageRef.current, state);
+    const ctrl = mountGlobe(canvasRef.current, stageRef.current, state, {
+      onZoomFrame: (z) => onZoomFrameRef.current?.(z)
+    });
     controllerRef.current = ctrl;
 
     let rippleCtrl: WakeOverlayController | null = null;
@@ -76,7 +94,11 @@ export function GlobeCore({
       triggerWake: () => {
         ctrl.triggerWakeRipple();
         rippleCtrl?.trigger();
-      }
+      },
+      playCinematicBoot: (durationMs?: number) => ctrl.playCinematicBoot(durationMs),
+      setDiagnosticScan: (active: boolean, sweepAngleRad?: number) =>
+        ctrl.setDiagnosticScan(active, sweepAngleRad),
+      getZoom: () => ctrl.getZoom()
     });
 
     return () => {
@@ -93,8 +115,12 @@ export function GlobeCore({
     controllerRef.current?.setState(state);
   }, [state]);
 
+  // 停靠方向或居中↔贴边状态变化时启动无卡顿 GPU 预渲染帧飞行（飞行期间冻结 WebGL 重绘，落地即无缝恢复旋转）
   useEffect(() => {
-    controllerRef.current?.setDocked(dockSide !== null);
+    if (prevDockSideRef.current !== dockSide) {
+      prevDockSideRef.current = dockSide;
+      controllerRef.current?.beginDockTransition(dockSide !== null, 470);
+    }
   }, [dockSide]);
 
   useEffect(() => {
@@ -108,7 +134,12 @@ export function GlobeCore({
   const promptOffsetY = Math.round(globeRadius * 0.44);
   const isDocked = dockSide !== null;
   const activeCx = isDocked && typeof dockCx === 'number' ? dockCx : cx;
+  const activeCy = isDocked && typeof dockCy === 'number' ? dockCy : cy;
   const activeScale = isDocked ? dockScale : 1;
+
+  // 纯 GPU translate3d + scale：绝不改 left/top 触发布局回流
+  const tx = (activeCx - stageSize * 0.5).toFixed(1);
+  const ty = (activeCy - stageSize * 0.5).toFixed(1);
 
   return (
     <section
@@ -116,33 +147,19 @@ export function GlobeCore({
       data-state={state}
       data-docked={isDocked}
       data-dock-side={dockSide ?? 'center'}
+      data-concealed={concealed}
       aria-label={`东辰核心状态：${info.label}`}
     >
       <div
         className={styles.stage}
         ref={stageRef}
         style={{
-          left: `${activeCx}px`,
-          top: `${cy}px`,
           width: `${stageSize}px`,
           height: `${stageSize}px`,
-          transform: `translate(-50%, -50%) scale(${activeScale})`
+          transform: `translate3d(${tx}px, ${ty}px, 0) scale(${activeScale})`
         }}
       >
         <div className={styles.ambientHalo} aria-hidden="true" />
-        {/* Nano Banana 高清「流苏白银」环绕星环微晕（半屏贴边放大时同步缩放） */}
-        <div className={styles.silverAuraRing} aria-hidden="true">
-          <img
-            src={TASSEL_SILVER_ART.arcSilverRim}
-            alt=""
-            className={styles.auraArcTop}
-          />
-          <img
-            src={TASSEL_SILVER_ART.arcSilverRim}
-            alt=""
-            className={styles.auraArcBottom}
-          />
-        </div>
         <canvas
           ref={canvasRef}
           className={styles.canvas}

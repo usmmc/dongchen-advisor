@@ -12,42 +12,43 @@
   color: var(--hud-text-primary);
   overflow: hidden;
   position: relative;
+  --orbit-text-scale: 1;
 }
 
-/* Nano Banana 高清流苏白银四向弧线与星芒装饰层 */
+/* 电影级启动与自检仪式期间，四向 HUD 文字与星环先隐匿待命，核验完成后整体丝滑浮现 */
+.hud[data-booting="true"] .topArcLayer,
+.hud[data-booting="true"] .leftArcLayer,
+.hud[data-booting="true"] .bottomArcLayer,
+.hud[data-booting="true"] .hdArcLayer,
+.hud[data-booting="true"] .arcDecoSvg {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms var(--ease-standard);
+}
+
+.hud[data-booting="true"] .topArcLayer *,
+.hud[data-booting="true"] .leftArcLayer *,
+.hud[data-booting="true"] .bottomArcLayer * {
+  pointer-events: none !important;
+}
+
+/* tken.lol 居中态 360° 真圆形同心冰银星环（1:1 同心跟随球体缩放） */
 .hdArcLayer {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 8;
-  transition: opacity 260ms var(--ease-standard), transform 340ms var(--ease-dock);
+  transition: opacity 480ms var(--ease-dock);
 }
 
-.hdArcImg {
+.hdOrbitalHalo {
   position: absolute;
-  height: auto;
-  object-fit: contain;
-  opacity: 0.9;
-  filter: drop-shadow(0 0 8px rgba(218, 234, 255, 0.34));
+  object-fit: fill;
+  opacity: 0.88;
+  mix-blend-mode: screen;
   pointer-events: none;
-}
-
-.hdArcBottom {
-  opacity: 0.56;
-}
-
-.hdArcSide {
-  opacity: 0.78;
-}
-
-.hdZenithStar {
-  position: absolute;
-  width: 34px;
-  height: 34px;
-  transform: translate(-50%, -50%);
-  object-fit: contain;
-  filter: drop-shadow(0 0 10px rgba(226, 240, 255, 0.68));
-  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform, opacity;
 }
 
 /* 极简动态响应 SVG 层（状态变色微弧 + 输入框聚焦弧丝） */
@@ -78,7 +79,7 @@
   color: var(--hud-speak);
 }
 
-/* ===== 上、左、下三层悬浮轨道 ===== */
+/* ===== 上、左、下三层悬浮轨道（缩放期间实时 GPU 位移零卡顿，绝不加 transform transition 拖影） ===== */
 .topArcLayer,
 .leftArcLayer,
 .bottomArcLayer {
@@ -86,7 +87,8 @@
   inset: 0;
   pointer-events: none;
   z-index: 20;
-  transition: opacity 240ms var(--ease-standard), transform 320ms var(--ease-dock);
+  will-change: transform, opacity;
+  transition: opacity 440ms var(--ease-dock);
 }
 
 /* 半屏贴边展开态：除露出半球表面的选项与空白区侧边栏外，其余全部文字与居中弧线平滑消失 */
@@ -97,7 +99,7 @@
 .hud[data-docked="true"] .arcDecoSvg {
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.96);
+  transform: scale(0.96) !important;
 }
 
 .hud[data-docked="true"] .topArcLayer *,
@@ -106,16 +108,21 @@
   pointer-events: none !important;
 }
 
-/* ===== 半屏贴边态：巨球外缘高清流苏白银弧光 + 露出半球表面悬浮纯文字选项 ===== */
+/* ===== 四向贴边态：tken.lol 冰银日冕（内置光晕，零昂贵 CSS blur） + 高对比轨道选项 ===== */
 .dockedGiantRim {
   position: absolute;
-  height: auto;
-  object-fit: contain;
+  object-fit: fill;
   pointer-events: none;
-  z-index: 10;
-  opacity: 0.82;
-  filter: drop-shadow(0 0 12px rgba(218, 234, 255, 0.42));
-  animation: dcFadeInRim 460ms var(--ease-dock) both;
+  z-index: 12;
+  opacity: 0.92;
+  mix-blend-mode: screen;
+  animation: dcFadeInRim 420ms var(--ease-dock) both;
+  transition: opacity 200ms var(--motion-ease-exit);
+}
+
+.dockedGiantRim[data-exiting="true"] {
+  animation: none;
+  opacity: 0;
 }
 
 @keyframes dcFadeInRim {
@@ -123,7 +130,7 @@
     opacity: 0;
   }
   100% {
-    opacity: 0.76;
+    opacity: 0.92;
   }
 }
 
@@ -131,14 +138,22 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 30;
+  z-index: 34;
   animation: dcHalfNavIn 420ms var(--ease-dock) both;
+  transition: opacity 220ms var(--motion-ease-exit), transform 220ms var(--motion-ease-exit);
+}
+
+.halfGlobeNav[data-exiting="true"] {
+  animation: none;
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
 }
 
 @keyframes dcHalfNavIn {
   0% {
     opacity: 0;
-    transform: scale(0.94);
+    transform: scale(0.95);
   }
   100% {
     opacity: 1;
@@ -157,31 +172,36 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  min-width: 44px;
-  padding: 6px 10px;
+  min-height: 38px;
+  min-width: 68px;
+  padding: 8px 18px;
   border: 0;
   border-radius: 0;
-  background: transparent;
+  /* 无边缘深空日蚀柔晕：零矩形框零胶囊，无论背后转过亮白大陆还是暗海都保持极致清晰 */
+  background: radial-gradient(
+    ellipse 78% 74% at 50% 50%,
+    rgba(5, 8, 14, 0.95) 0%,
+    rgba(5, 8, 14, 0.74) 52%,
+    rgba(5, 8, 14, 0) 86%
+  );
   box-shadow: none;
   color: var(--hud-silver-arc);
   font-family: var(--font-display);
-  font-size: 16.5px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.18em;
-  /* 多层深空晕影保障文字在亮灰度地球方块上同样拥有极高对比度与可读性 */
+  letter-spacing: 0.16em;
   text-shadow:
-    0 2px 14px rgba(4, 6, 10, 0.98),
-    0 0 26px rgba(4, 6, 10, 0.96),
-    0 0 12px rgba(220, 234, 255, 0.32);
+    0 2px 12px rgba(4, 6, 10, 0.98),
+    0 0 22px rgba(4, 6, 10, 0.98),
+    0 0 10px rgba(210, 232, 255, 0.32);
   transition: color 220ms var(--ease-standard);
 }
 
 .halfGlobeBtn[data-role="return"] {
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--hud-text-secondary);
 }
 
@@ -189,56 +209,113 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  transform: scale(0.95);
+  transform: translate3d(0, 0, 0) scale(0.96);
   transition:
-    transform 300ms var(--ease-dock),
-    color 220ms var(--ease-standard),
-    text-shadow 260ms var(--ease-standard),
-    filter 260ms var(--ease-standard);
+    transform 280ms var(--ease-dock),
+    color 200ms var(--ease-standard),
+    text-shadow 240ms var(--ease-standard),
+    filter 240ms var(--ease-standard);
   will-change: transform;
+}
+
+.halfGlobeBtn[data-dock-side="right"] .halfGlobeGlyph {
+  flex-direction: row-reverse;
 }
 
 .halfGlobeStar {
   width: 24px;
   height: 24px;
-  margin: -4px -2px -4px -6px;
+  margin: -5px -4px;
   object-fit: contain;
-  filter: drop-shadow(0 0 8px rgba(226, 240, 255, 0.72));
+  filter: drop-shadow(0 0 10px rgba(176, 220, 255, 0.88));
   flex-shrink: 0;
 }
 
 .halfGlobeBtn[data-active="true"] {
   color: var(--hud-glyph-bloom);
+  background: radial-gradient(
+    ellipse 76% 72% at 50% 50%,
+    rgba(7, 13, 24, 0.92) 0%,
+    rgba(10, 18, 32, 0.66) 52%,
+    rgba(6, 9, 15, 0) 86%
+  );
 }
 
-.halfGlobeBtn[data-active="true"] .halfGlobeGlyph {
-  transform: scale(1.1);
+.halfGlobeBtn[data-active="true"][data-dock-side="left"] .halfGlobeGlyph {
+  transform: translate3d(8px, 0, 0) scale(1.1);
   text-shadow:
-    0 2px 16px rgba(4, 6, 10, 0.98),
-    0 0 28px rgba(4, 6, 10, 0.95),
-    0 0 16px rgba(232, 244, 255, 0.85),
-    0 0 32px rgba(115, 186, 255, 0.5);
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(226, 242, 255, 0.92),
+    0 0 32px rgba(115, 186, 255, 0.56);
+}
+
+.halfGlobeBtn[data-active="true"][data-dock-side="right"] .halfGlobeGlyph {
+  transform: translate3d(-8px, 0, 0) scale(1.1);
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(226, 242, 255, 0.92),
+    0 0 32px rgba(115, 186, 255, 0.56);
+}
+
+.halfGlobeBtn[data-active="true"][data-dock-side="bottom"] .halfGlobeGlyph {
+  transform: translate3d(0, -7px, 0) scale(1.1);
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(226, 242, 255, 0.92),
+    0 0 32px rgba(115, 186, 255, 0.56);
+}
+
+.halfGlobeBtn[data-active="true"][data-dock-side="top"] .halfGlobeGlyph {
+  transform: translate3d(0, 7px, 0) scale(1.1);
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(226, 242, 255, 0.92),
+    0 0 32px rgba(115, 186, 255, 0.56);
 }
 
 .halfGlobeBtn:hover,
 .halfGlobeBtn:focus-visible {
-  background: transparent;
   color: var(--hud-glyph-bloom);
 }
 
-.halfGlobeBtn:hover .halfGlobeGlyph,
-.halfGlobeBtn:focus-visible .halfGlobeGlyph {
-  transform: scale(1.24);
+.halfGlobeBtn[data-dock-side="left"]:hover .halfGlobeGlyph,
+.halfGlobeBtn[data-dock-side="left"]:focus-visible .halfGlobeGlyph {
+  transform: translate3d(10px, 0, 0) scale(1.16);
   text-shadow:
-    0 2px 16px rgba(4, 6, 10, 0.98),
-    0 0 30px rgba(4, 6, 10, 0.95),
-    0 0 18px rgba(240, 248, 255, 0.92),
-    0 0 36px rgba(115, 186, 255, 0.56);
-  filter: drop-shadow(0 0 10px rgba(186, 222, 255, 0.55));
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(236, 246, 255, 0.94),
+    0 0 34px rgba(115, 186, 255, 0.6);
+}
+
+.halfGlobeBtn[data-dock-side="right"]:hover .halfGlobeGlyph,
+.halfGlobeBtn[data-dock-side="right"]:focus-visible .halfGlobeGlyph {
+  transform: translate3d(-10px, 0, 0) scale(1.16);
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(236, 246, 255, 0.94),
+    0 0 34px rgba(115, 186, 255, 0.6);
+}
+
+.halfGlobeBtn[data-dock-side="bottom"]:hover .halfGlobeGlyph,
+.halfGlobeBtn[data-dock-side="bottom"]:focus-visible .halfGlobeGlyph {
+  transform: translate3d(0, -9px, 0) scale(1.16);
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(236, 246, 255, 0.94),
+    0 0 34px rgba(115, 186, 255, 0.6);
+}
+
+.halfGlobeBtn[data-dock-side="top"]:hover .halfGlobeGlyph,
+.halfGlobeBtn[data-dock-side="top"]:focus-visible .halfGlobeGlyph {
+  transform: translate3d(0, 9px, 0) scale(1.16);
+  text-shadow:
+    0 2px 14px rgba(4, 6, 10, 0.98),
+    0 0 18px rgba(236, 246, 255, 0.94),
+    0 0 34px rgba(115, 186, 255, 0.6);
 }
 
 .halfGlobeBtn:active .halfGlobeGlyph {
-  transform: scale(1.14);
+  transform: scale(1.08);
 }
 
 .arcTrack {
@@ -264,13 +341,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transform: translate3d(0, 4px, 0) scale(0.94);
+  transform: translate3d(0, 4px, 0) scale(calc(0.94 * var(--orbit-text-scale, 1)));
   transform-origin: center bottom;
   transition:
     transform 280ms var(--ease-dock),
     color 220ms var(--ease-standard),
     text-shadow 260ms var(--ease-standard);
   will-change: transform;
+}
+
+.brandTriggerBtn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 .arcTelHoverable:hover .topTelGlyph {
@@ -379,7 +464,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transform: translate3d(0, 6px, 0) scale(0.9);
+  transform: translate3d(0, 6px, 0) scale(calc(0.9 * var(--orbit-text-scale, 1)));
   transform-origin: center bottom;
   transition:
     transform 300ms var(--ease-dock),
@@ -476,7 +561,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transform: translate3d(9px, 0, 0) scale(0.9);
+  transform: translate3d(9px, 0, 0) scale(calc(0.9 * var(--orbit-text-scale, 1)));
   transform-origin: right center;
   transition:
     transform 300ms var(--ease-dock),
@@ -627,290 +712,7 @@
   transform: scale(1.16);
 }
 
-/* ===== 无框纯文字神经网络工作区（用于设置说明与静默提醒，与 DrawerPanel 视觉统一） ===== */
-.neuralWorkspace {
-  position: fixed;
-  top: 30px;
-  bottom: 28px;
-  z-index: 36;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  animation: dcNeuralFadeIn 420ms var(--ease-dock) both;
-}
-
-.neuralWorkspace[data-exiting="true"] {
-  animation: dcNeuralFadeOut 240ms var(--motion-ease-exit) forwards;
-  pointer-events: none;
-}
-
-@keyframes dcNeuralFadeIn {
-  0% {
-    opacity: 0;
-    transform: translate3d(-20px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes dcNeuralFadeOut {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-16px, 0, 0);
-  }
-}
-
-.neuralTrunkArt {
-  position: absolute;
-  top: -12px;
-  bottom: -12px;
-  left: -58px;
-  width: min(320px, 42%);
-  height: calc(100% + 24px);
-  object-fit: cover;
-  object-position: left center;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.46;
-  filter: drop-shadow(0 0 10px rgba(210, 230, 255, 0.24));
-  mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    #000 18%,
-    #000 62%,
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    #000 18%,
-    #000 62%,
-    transparent 100%
-  );
-}
-
-.neuralWorkspace[data-dock-side="right"] .neuralTrunkArt {
-  left: auto;
-  right: -58px;
-  transform: scaleX(-1);
-}
-
-.neuralSomaHeader {
-  position: relative;
-  z-index: 2;
-  flex-shrink: 0;
-}
-
-.neuralSomaRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.neuralSomaId {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.neuralSomaStar {
-  width: 42px;
-  height: 42px;
-  margin-left: -10px;
-  object-fit: contain;
-  filter: drop-shadow(0 0 10px rgba(220, 236, 255, 0.65));
-  flex-shrink: 0;
-}
-
-.neuralEyebrow {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--hud-text-muted);
-}
-
-.neuralSomaTitle {
-  margin: 2px 0 0;
-  font-family: var(--font-display);
-  font-size: clamp(22px, 2.2vw, 28px);
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  color: var(--hud-text-primary);
-  text-shadow:
-    0 2px 18px rgba(8, 10, 15, 0.98),
-    0 0 22px rgba(220, 235, 255, 0.34);
-}
-
-.neuralCloseBtn {
-  min-height: 32px;
-  min-width: 32px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--hud-text-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  flex-shrink: 0;
-}
-
-.neuralCloseGlyph {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transform: scale(0.95);
-  transition: transform 260ms var(--ease-dock), color 200ms var(--ease-standard);
-}
-
-.neuralCloseBtn:hover .neuralCloseGlyph,
-.neuralCloseBtn:focus-visible .neuralCloseGlyph {
-  color: var(--hud-glyph-bloom);
-  transform: scale(1.16);
-  text-shadow: 0 0 14px rgba(232, 242, 255, 0.78);
-}
-
-.neuralIntro {
-  position: relative;
-  z-index: 2;
-  margin: 0;
-  padding-left: 16px;
-  font-size: 13px;
-  color: var(--hud-text-secondary);
-}
-
-.neuralBranchList {
-  position: relative;
-  z-index: 2;
-  list-style: none;
-  margin: 0;
-  padding: 6px 12px 24px 36px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  overflow-y: auto;
-  max-width: 760px;
-}
-
-.neuralBranchList::before {
-  content: "";
-  position: absolute;
-  left: 12px;
-  top: 0;
-  bottom: 16px;
-  width: 1.5px;
-  background: linear-gradient(
-    to bottom,
-    rgba(244, 249, 255, 0.85),
-    rgba(214, 230, 252, 0.35),
-    transparent
-  );
-  box-shadow: 0 0 10px rgba(214, 232, 255, 0.42);
-}
-
-.neuralBranchItem {
-  position: relative;
-  padding-left: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.neuralBranchItem::before {
-  content: "";
-  position: absolute;
-  left: -24px;
-  top: -6px;
-  width: 26px;
-  height: 18px;
-  border-left: 1.2px solid rgba(226, 238, 255, 0.48);
-  border-bottom: 1.2px solid rgba(226, 238, 255, 0.52);
-  border-bottom-left-radius: 14px;
-}
-
-.neuralBranchItem::after {
-  content: "";
-  position: absolute;
-  left: -4px;
-  top: 2px;
-  width: 20px;
-  height: 20px;
-  background: url('../assets/art/star-node-hd.png') center / contain no-repeat;
-  filter: drop-shadow(0 0 6px rgba(210, 232, 255, 0.55));
-}
-
-.neuralItemText {
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--hud-text-primary);
-  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
-}
-
-.silentMeta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 13px;
-  color: var(--hud-text-secondary);
-}
-
-.silentMeta strong {
-  font-family: var(--font-display);
-  font-size: 15px;
-  letter-spacing: 0.08em;
-  color: var(--hud-text-primary);
-}
-
-.silentActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-}
-
-.silentBtnPrimary,
-.silentBtn {
-  min-height: 28px;
-  padding: 2px 4px;
-  border-radius: 0;
-  border: 0;
-  background: transparent;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  transition: color 200ms var(--ease-standard), transform 240ms var(--ease-dock);
-}
-
-.silentBtnPrimary {
-  color: var(--hud-accent);
-}
-
-.silentBtnPrimary:hover {
-  color: var(--hud-accent-bright);
-  transform: scale(1.08);
-}
-
-.silentBtn {
-  color: var(--hud-text-secondary);
-}
-
-.silentBtn:hover {
-  color: var(--hud-glyph-bloom);
-  transform: scale(1.08);
-}
+/* （设置与静默提醒已统一归入 DrawerPanel 真神经脉络工作区） */
 
 /* ===== 下半弧：球底状态、漂浮字幕、纯文字快捷建议与纯文字输入弧组 ===== */
 .bottomStateRow {
@@ -950,12 +752,26 @@
   color: var(--hud-text-muted);
 }
 
-.voiceChannelMeta {
+.voiceChannelBtn {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--hud-text-muted);
   text-shadow: 0 2px 12px rgba(8, 10, 15, 0.94);
+  transition: color 200ms var(--ease-standard), transform 240ms var(--ease-dock);
+}
+
+.voiceChannelBtn:hover,
+.voiceChannelBtn:focus-visible {
+  color: var(--hud-glyph-bloom);
+  transform: scale(1.06);
+  text-shadow:
+    0 2px 12px rgba(8, 10, 15, 0.96),
+    0 0 12px rgba(226, 240, 255, 0.72);
 }
 
 .subtitleFloat {
@@ -1054,7 +870,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transform: translate3d(0, -6px, 0) scale(0.9);
+  transform: translate3d(0, -6px, 0) scale(calc(0.9 * var(--orbit-text-scale, 1)));
   transform-origin: center top;
   transition:
     transform 300ms var(--ease-dock),
@@ -1100,197 +916,9 @@
   transform: translate3d(0, 3px, 0) scale(1.13);
 }
 
-/* 底部输入弧组：全纯文字交互，彻底无椭圆 */
-.voiceArcBtn {
-  position: absolute;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  min-width: 32px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--hud-text-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
-  transition: color 220ms var(--ease-standard);
-}
-
-.bottomActionGlyph {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transform: translate3d(0, -4px, 0) scale(0.93);
-  transform-origin: center top;
-  transition:
-    transform 300ms var(--ease-dock),
-    color 220ms var(--ease-standard),
-    text-shadow 260ms var(--ease-standard),
-    filter 260ms var(--ease-standard);
-  will-change: transform;
-}
-
-.voiceArcBtn:hover:not(:disabled),
-.voiceArcBtn:focus-visible:not(:disabled) {
-  background: transparent;
-  color: var(--hud-glyph-bloom);
-}
-
-.voiceArcBtn:hover:not(:disabled) .bottomActionGlyph,
-.voiceArcBtn:focus-visible:not(:disabled) .bottomActionGlyph {
-  transform: translate3d(0, 4px, 0) scale(1.18);
-  text-shadow:
-    0 2px 14px rgba(8, 10, 15, 0.96),
-    0 0 14px rgba(232, 242, 255, 0.8),
-    0 0 28px rgba(115, 186, 255, 0.45);
-  filter: drop-shadow(0 0 8px rgba(180, 214, 255, 0.45));
-}
-
-.voiceArcBtn[data-holding="true"] {
-  background: transparent;
-  color: var(--hud-listen);
-}
-
-.voiceArcBtn[data-holding="true"] .bottomActionGlyph {
-  transform: translate3d(0, 4px, 0) scale(1.16);
-  text-shadow:
-    0 2px 12px rgba(8, 10, 15, 0.96),
-    0 0 16px rgba(115, 186, 255, 0.9),
-    0 0 32px rgba(115, 186, 255, 0.52);
-  filter: drop-shadow(0 0 10px rgba(115, 186, 255, 0.65));
-}
-
-.kbd {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--hud-text-muted);
-  margin-left: 2px;
-  letter-spacing: 0.04em;
-}
-
-.inputArcWrap {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-}
-
-.textInput {
-  width: 100%;
-  min-height: 36px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--hud-text-primary);
-  font-size: 13.5px;
-  letter-spacing: 0.04em;
-  text-align: center;
-  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
-}
-
-.textInput:focus,
-.textInput:focus-visible {
-  background: transparent;
-  outline: none;
-  text-shadow:
-    0 2px 12px rgba(8, 10, 15, 0.96),
-    0 0 14px rgba(168, 214, 255, 0.42);
-}
-
-.textInput::placeholder {
-  color: var(--hud-text-muted);
-}
-
-.sendArcBtn {
-  position: absolute;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  min-width: 36px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--hud-accent);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  white-space: nowrap;
-  text-shadow:
-    0 2px 12px rgba(8, 10, 15, 0.96),
-    0 0 14px rgba(115, 186, 255, 0.42);
-  transition: color 220ms var(--ease-standard);
-}
-
-.sendTextGlyph {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transform: translate3d(0, -4px, 0) scale(0.95);
-  transform-origin: center top;
-  transition:
-    transform 300ms var(--ease-dock),
-    color 220ms var(--ease-standard),
-    text-shadow 260ms var(--ease-standard),
-    filter 260ms var(--ease-standard);
-  will-change: transform;
-}
-
-.sendArcBtn:not(:disabled) .sendTextGlyph::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -4px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--hud-accent), transparent);
-  opacity: 0.65;
-  transition: opacity 240ms var(--ease-standard);
-}
-
-.sendArcBtn:hover:not(:disabled),
-.sendArcBtn:focus-visible:not(:disabled) {
-  background: transparent;
-  color: var(--hud-accent-bright);
-}
-
-.sendArcBtn:hover:not(:disabled) .sendTextGlyph,
-.sendArcBtn:focus-visible:not(:disabled) .sendTextGlyph {
-  transform: translate3d(0, 4px, 0) scale(1.22);
-  text-shadow:
-    0 2px 14px rgba(8, 10, 15, 0.96),
-    0 0 16px rgba(180, 222, 255, 0.9),
-    0 0 32px rgba(115, 186, 255, 0.56);
-  filter: drop-shadow(0 0 10px rgba(115, 186, 255, 0.6));
-}
-
-.sendArcBtn:hover:not(:disabled) .sendTextGlyph::after,
-.sendArcBtn:focus-visible:not(:disabled) .sendTextGlyph::after {
-  opacity: 1;
-}
-
-.sendArcBtn:active:not(:disabled) .sendTextGlyph {
-  transform: translate3d(0, 2px, 0) scale(1.12);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .subtitleBody,
   .anomalyRow,
-  .neuralWorkspace,
   .halfGlobeNav,
   .dockedGiantRim {
     animation: none !important;
@@ -1300,8 +928,6 @@
   .topTextGlyph,
   .leftTextGlyph,
   .bottomTextGlyph,
-  .bottomActionGlyph,
-  .sendTextGlyph,
   .halfGlobeGlyph,
   .arcTelHoverable:hover .topTelGlyph,
   .arcNavBtn:hover .topTextGlyph,
@@ -1312,10 +938,6 @@
   .leftArcBtn:focus-visible .leftTextGlyph,
   .quickArcBtn:hover:not(:disabled) .bottomTextGlyph,
   .quickArcBtn:focus-visible:not(:disabled) .bottomTextGlyph,
-  .voiceArcBtn:hover:not(:disabled) .bottomActionGlyph,
-  .voiceArcBtn:focus-visible:not(:disabled) .bottomActionGlyph,
-  .sendArcBtn:hover:not(:disabled) .sendTextGlyph,
-  .sendArcBtn:focus-visible:not(:disabled) .sendTextGlyph,
   .halfGlobeBtn:hover .halfGlobeGlyph,
   .halfGlobeBtn:focus-visible .halfGlobeGlyph {
     transform: none !important;

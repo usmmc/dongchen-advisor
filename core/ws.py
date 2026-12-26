@@ -1,7 +1,7 @@
 import asyncio
 from datetime import datetime
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 from core.config import ORIGINS
 
@@ -14,11 +14,13 @@ class Hub:
         if ws.headers.get("origin") not in [None, *ORIGINS]:
             await ws.close(code=1008)
             return
-        await ws.accept()
-        self.clients.add(ws)
         try:
+            await ws.accept()
+            self.clients.add(ws)
             while (await ws.receive())["type"] != "websocket.disconnect":
                 pass
+        except (WebSocketDisconnect, RuntimeError):
+            pass
         finally:
             self.clients.discard(ws)
 

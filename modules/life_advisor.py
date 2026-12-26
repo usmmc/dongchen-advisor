@@ -47,11 +47,14 @@ async def recommend(query: str, city: str | None = None, budget: float | None = 
     cards = _fallback_cards(query, city, category, budget)
     source = "fallback"
     key = str(config.env.get("AMAP_API_KEY") or "").strip()
-    if key and client is not None:
+    if key:
+        own_client = client is None
         try:
+            if own_client:
+                client = httpx.AsyncClient(timeout=TIMEOUT)
             response = await client.get("https://restapi.amap.com/v3/place/text",
-                                       params={"key": key, "keywords": query or category, "city": city, "offset": 4},
-                                       timeout=TIMEOUT)
+                                        params={"key": key, "keywords": query or category, "city": city, "offset": 4},
+                                        timeout=TIMEOUT)
             pois = response.raise_for_status().json().get("pois") or []
             if pois:
                 cards = [{"name": p.get("name") or "未命名地点", "category": category,
@@ -62,4 +65,7 @@ async def recommend(query: str, city: str | None = None, budget: float | None = 
                 source = "amap"
         except (httpx.HTTPError, KeyError, TypeError, ValueError):
             source = "fallback"
+        finally:
+            if own_client:
+                await client.aclose()
     return {"city": city, "cards": cards, "voice_summary": f"先生，{city}这边给你整理了{len(cards)}个{category}建议，已按你的条件避开忌口，先核对营业状态。"[:100], "source_type": source}

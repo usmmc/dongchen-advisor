@@ -6,21 +6,30 @@
   overflow: hidden;
   background: transparent;
   z-index: 3;
+  transition: opacity 280ms var(--ease-dock);
 }
 
+.stageRoot[data-concealed="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 100% 纯 GPU 合成位移动画：固定 left:0 top:0，只动画 transform（杜绝每帧 layout 重排卡顿） */
 .stage {
   position: absolute;
+  left: 0;
+  top: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  will-change: left, transform;
-  transition:
-    left var(--duration-dock, 520ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1)),
-    top var(--duration-dock, 520ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1)),
-    transform var(--duration-dock, 520ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1));
+  transform-origin: center center;
+  will-change: transform;
+  contain: layout style paint;
+  backface-visibility: hidden;
+  transition: transform var(--duration-dock, 460ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* 克制的氛围光晕，完全无描边，仅随 4 种状态柔和呼吸 */
+/* 克制的纯圆形氛围光晕，完全无描边，随 4 种状态柔和呼吸 */
 .ambientHalo {
   position: absolute;
   width: 86%;
@@ -29,51 +38,20 @@
   pointer-events: none;
   z-index: 3;
   mix-blend-mode: screen;
-  opacity: 0.36;
+  opacity: 0.34;
   transition:
     opacity var(--motion-duration-panel-in) var(--motion-ease-standard),
     transform var(--motion-duration-panel-in) var(--motion-ease-standard);
   background: radial-gradient(
     circle,
     transparent 48%,
-    rgba(220, 232, 248, 0.16) 62%,
+    rgba(216, 232, 250, 0.14) 62%,
     transparent 76%
   );
 }
 
-/* Nano Banana 高清流苏白银球缘双弧星晕（仅居中态呈现；贴边巨球态让位给外缘巨型半弧，保持球面纯净） */
-.silverAuraRing {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-  opacity: 0.34;
-  transition: opacity 320ms var(--ease-standard);
-}
-
-.stageRoot[data-docked="true"] .silverAuraRing {
-  opacity: 0;
-}
-
-.auraArcTop,
-.auraArcBottom {
-  position: absolute;
-  left: 50%;
-  width: 96%;
-  height: auto;
-  object-fit: contain;
-  filter: drop-shadow(0 0 8px rgba(218, 234, 255, 0.32));
-}
-
-.auraArcTop {
-  top: -1%;
-  transform: translateX(-50%);
-}
-
-.auraArcBottom {
-  bottom: -1%;
-  transform: translateX(-50%) rotate(180deg);
-  opacity: 0.72;
+.stageRoot[data-docked="true"] .ambientHalo {
+  opacity: 0.18;
 }
 
 .stageRoot[data-state="listening"] .ambientHalo {
@@ -172,7 +150,7 @@
   z-index: 5;
 }
 
-/* 地球仪表面一次性「唤醒东辰」纯文字悬浮提示（零椭圆、零底框） */
+/* 地球仪表面一次性「唤醒东辰」纯文字悬浮提示 */
 .wakeOverlay {
   position: absolute;
   left: 50%;

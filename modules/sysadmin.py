@@ -11,7 +11,24 @@ from fastapi import HTTPException
 from core import db
 
 PLANS: dict[str, list[dict]] = {}
-APP_PREFIXES = {"notepad": "notepad", "calculator": "calculator"}
+APP_CATALOG = {
+    "notepad": "记事本",
+    "calculator": "计算器",
+    "code": "Visual Studio Code",
+    "explorer": "文件资源管理器",
+    "edge": "Microsoft Edge",
+    "chrome": "Google Chrome",
+    "wechat": "微信",
+}
+APP_PREFIXES = {
+    "notepad": "notepad",
+    "calculator": "calculator",
+    "code": "code",
+    "explorer": "explorer",
+    "edge": "msedge",
+    "chrome": "chrome",
+    "wechat": "wechat",
+}
 BLOCKED = {
     Path(os.environ.get(name, fallback)).resolve()
     for name, fallback in (
@@ -35,7 +52,15 @@ def apps():
     for name in names:
         if name not in APP_PREFIXES:
             continue
-        rows.extend({"pid": p.pid, "name": p.info.get("name")} for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower().startswith(APP_PREFIXES[name]))
+        try:
+            processes = psutil.process_iter(["name"])
+            rows.extend(
+                {"pid": process.pid, "name": process.info.get("name")}
+                for process in processes
+                if (process.info.get("name") or "").lower().startswith(APP_PREFIXES[name])
+            )
+        except (OSError, psutil.Error):
+            continue
     return {"allowed": names, "running": rows}
 
 
@@ -62,9 +87,15 @@ async def app_action(name: str, action: str, confirmed: bool = False):
 
 
 def _safe_root(path: Path) -> Path:
-    target = path.resolve(strict=True)
-    if not target.is_dir() or any(target == blocked or blocked in target.parents for blocked in BLOCKED):
+    target = path.resolve(strict=False)
+    if any(target == blocked or blocked in target.parents for blocked in BLOCKED):
         raise HTTPException(403, "目标目录不允许整理")
+    try:
+        target = path.resolve(strict=True)
+    except (FileNotFoundError, OSError) as exc:
+        raise HTTPException(404, "目标目录不存在") from exc
+    if not target.is_dir():
+        raise HTTPException(404, "目标目录不存在")
     return target
 
 

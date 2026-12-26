@@ -4,9 +4,10 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from voice import asr, tts
+from voice.dispatcher import VoiceDispatcher
 
 router = APIRouter()
 MEDIA = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
@@ -69,9 +70,7 @@ async def _read_audio(request):
             item = form.get(field)
             if item is not None and hasattr(item, "read"):
                 return await item.read(), getattr(item, "filename", None)
-        raise asr.ASRError(
-            "empty_audio", "没有收到音频文件，请重新录音。", status=400
-        )
+        raise asr.ASRError("empty_audio", "没有收到音频文件，请重新录音。", status=400)
     return await request.body(), None
 
 
@@ -82,3 +81,96 @@ async def listen(request: Request):
         return await asr.transcribe(data, name)
     except asr.ASRError as exc:
         return JSONResponse(status_code=exc.status, content=exc.payload())
+
+
+_fallback = None
+
+
+def _dispatcher(request: Request):
+    global _fallback
+    dispatcher = getattr(request.app.state, "voice_dispatcher", None)
+    if dispatcher is not None:
+        return dispatcher
+    if _fallback is None:
+        _fallback = VoiceDispatcher()
+    return _fallback
+
+
+Scene = Literal["greeting", "briefing", "reminder", "chat", "audition"]
+
+
+class Dispatch(BaseModel):
+    lines: str | list[str] = Field(validation_alias=AliasChoices("lines", "text"))
+    scene: Scene = "chat"
+    priority: int | None = None
+    interrupt: bool | None = None
+    allow_cache: bool = True
+    respect_dnd: bool = False
+    source: str = "api"
+
+
+class Cancel(BaseModel):
+    job_id: str | None = None
+    scene: Scene | None = None
+
+
+class Mute(BaseModel):
+    muted: bool
+
+
+class ConnectionTest(BaseModel):
+    text: str = Field(
+        default="先生，东辰语音通道已就绪。", min_length=1, max_length=2000
+    )
+
+
+@router.post("/api/voice/dispatch")
+async def dispatch(request: Request, body: Dispatch):
+    try:
+        return await _dispatcher(request).dispatch(**body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, "文本不能为空") from exc
+
+
+@router.post("/api/voice/dispatch/{job_id}/complete")
+async def complete(request: Request, job_id: str):
+    return await _dispatcher(request).complete(job_id)
+
+
+@router.post("/api/voice/cancel")
+async def cancel(request: Request, body: Cancel | None = None):
+    body = body or Cancel()
+    return await _dispatcher(request).cancel(**body.model_dump())
+
+
+@router.post("/api/voice/mute")
+async def mute(request: Request, body: Mute):
+    return await _dispatcher(request).set_muted(body.muted)
+
+
+@router.post("/api/voice/test")
+async def connection_test(request: Request, body: ConnectionTest | None = None):
+    body = body or ConnectionTest()
+    if not body.text.strip():
+        raise HTTPException(422, "文本不能为空")
+    return await tts.test_connection(body.text, client=_dispatcher(request).client)
+
+
+@router.get("/api/voice/dispatcher")
+async def dispatcher_status(request: Request):
+    return _dispatcher(request).snapshot()
+
+@router.get('/api/voice/cache/stats')
+def cache_stats(): return tts.cache_stats()
+
+@router.post('/api/voice/cache/warmup')
+async def cache_warmup(body: dict | None = None):
+    limit=(body or {}).get('limit')
+    return await tts.warmup_golden_phrases(limit=limit)
+
+@router.post('/api/voice/cache/prune')
+def cache_prune(body: dict | None = None):
+    max_mb=(body or {}).get('max_mb',200)
+    try:max_bytes=max(0,int(max_mb))*1024*1024
+    except (ValueError,TypeError):raise HTTPException(422,'max_mb 无效')
+    return tts.prune_unpinned_cache(max_bytes)

@@ -1,8 +1,11 @@
 import type {
   AssistantState,
+  CloudPushEvent,
+  CloudUpdateEvent,
   ReminderEvent,
   SystemHealthResponse,
   TaskProgressEvent,
+  VoiceDispatchWsEvent,
   WsConnectionStatus,
   WsEventEnvelope
 } from '../types/dongchen';
@@ -15,6 +18,9 @@ export interface DongchenSocketHandlers {
   onAssistantState?: (state: AssistantState, ts: string) => void;
   onSubtitle?: (text: string, ts: string) => void;
   onTaskProgress?: (event: TaskProgressEvent, ts: string) => void;
+  onVoiceDispatch?: (event: VoiceDispatchWsEvent, ts: string) => void;
+  onCloudUpdate?: (event: CloudUpdateEvent, ts: string) => void;
+  onCloudPush?: (event: CloudPushEvent, ts: string) => void;
 }
 
 const INITIAL_RETRY_MS = 1000;
@@ -166,6 +172,33 @@ export class DongchenEventSocket {
               },
               envelope.ts
             );
+          }
+        }
+        break;
+      }
+      case 'voice_dispatch': {
+        if (envelope.payload && typeof envelope.payload === 'object') {
+          const payload = envelope.payload as VoiceDispatchWsEvent;
+          if (payload.event) {
+            this.handlers.onVoiceDispatch?.(payload, envelope.ts);
+          }
+        }
+        break;
+      }
+      case 'cloud_update': {
+        if (envelope.payload && typeof envelope.payload === 'object') {
+          const payload = envelope.payload as CloudUpdateEvent;
+          if (payload.version) {
+            this.handlers.onCloudUpdate?.(payload, envelope.ts);
+          }
+        }
+        break;
+      }
+      case 'cloud_push': {
+        if (envelope.payload && typeof envelope.payload === 'object') {
+          const payload = envelope.payload as CloudPushEvent;
+          if (payload.message) {
+            this.handlers.onCloudPush?.(payload, envelope.ts);
           }
         }
         break;

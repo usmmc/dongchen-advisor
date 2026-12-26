@@ -45,8 +45,12 @@ interface FrameState {
   hoverStrength: number;
   time: number;
   intro: number;
+  scanX: number;
+  scanY: number;
+  cinematic: boolean;
   motionAmp: number;
   brightness: number;
+  dockWeight: number;
   coronaBoost: number;
   speakWeight: number;
   listenWeight: number;
@@ -68,9 +72,17 @@ export interface GlobePerformanceMetrics {
   resScale: number;
 }
 
+export interface MountGlobeOptions {
+  onZoomFrame?: (liveZoom: number) => void;
+}
+
 export interface GlobeController {
+  playCinematicBoot: (durationMs?: number) => void;
+  setDiagnosticScan: (active: boolean, sweepAngleRad?: number) => void;
+  getZoom: () => number;
   setState: (state: AssistantState) => void;
   setDocked: (docked: boolean) => void;
+  beginDockTransition: (docked: boolean, durationMs?: number) => void;
   triggerWakeRipple: () => void;
   playBootHandoff: () => void;
   resetView: () => void;
@@ -418,6 +430,7 @@ const CORE_FS = `
   varying vec3 vWorld;
   uniform vec3 uKeyLight;
   uniform float uBrightness;
+  uniform float uDock;
   void main() {
     vec3 n = normalize(vNormal);
     vec3 viewDir = normalize(vec3(0.0, 0.0, ${CAM_Z.toFixed(2)}) - vWorld);
@@ -429,7 +442,8 @@ const CORE_FS = `
     float litRim = smoothstep(-0.22, 0.60, dot(n, uKeyLight));
     float oppRim = smoothstep(0.05, 0.85, dot(n, rimLightDir));
     float shade = (0.022 + 0.048 * pow(ndl, 0.85) + fresnel * (0.045 + 0.145 * litRim + 0.115 * oppRim)) * edgeAA * uBrightness;
-    gl_FragColor = vec4(vec3(clamp(shade, 0.0, 1.0)), 1.0);
+    vec3 limb = vec3(0.34, 0.49, 0.68) * uDock * fresnel * edgeAA;
+    gl_FragColor = vec4(clamp(vec3(shade) + limb, 0.0, 1.0), 1.0);
   }
 `;
 
@@ -473,6 +487,7 @@ const TILE_VS = `
   uniform float uHoverStrength;
   uniform float uTime;
   uniform float uIntro;
+  uniform vec3 uScanBoot;
   uniform float uMotionAmp;
   uniform float uBrightness;
   uniform float uSpeakWeight;
@@ -514,7 +529,8 @@ const TILE_VS = `
     float limbVis = smoothstep(0.015, 0.25, ndv);
     float horizonLift = smoothstep(0.05, 0.40, ndv);
 
-    float introLocal = clamp((uIntro - aAnim.x) / 0.54, 0.0, 1.0);
+    float delay = mix(aAnim.x, 0.46 * abs(aCenter.x), uScanBoot.z);
+    float introLocal = clamp((uIntro - delay) / 0.54, 0.0, 1.0);
     float introEase = uIntro >= 0.999 ? 1.0 : easeOutSpringPop(introLocal);
     float introScaleEase = clamp(introEase, 0.0, 1.04);
 
@@ -556,7 +572,9 @@ const TILE_VS = `
       uWakeEnvelope * uMotionAmp;
     float wakeLift = wakeWave * mix(0.024, ${GLOBE_FLOAT_SPEC.wakeRippleLift.toFixed(4)}, aMeta.w);
 
-    float dynamicLift = max(0.0, speakLift + listenLift + thinkLift + wakeLift);
+    float crest = smoothstep(0.91, 1.0, dot(n.xy, uScanBoot.xy) / max(length(n.xy), 0.08));
+    float glint = crest + uScanBoot.z * 4.0 * introLocal * (1.0 - introLocal);
+    float dynamicLift = max(0.0, glint * 0.045 + speakLift + listenLift + thinkLift + wakeLift);
     float baseLift = aMeta.z * (1.0 + 0.10 * subtlePulse) + hoverField * (0.014 + 0.010 * aMeta.w) + dynamicLift;
     float lift = baseLift * clamp(introEase, 0.0, 1.06) * horizonLift;
 
@@ -590,7 +608,7 @@ const TILE_VS = `
     float rim = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.4) * (0.28 + 0.72 * max(dot(n, oppRimDir), 0.0));
 
     float stateGlow =
-      speakLift * 2.15 +
+      glint * 0.36 + speakLift * 2.15 +
       thinkCrest * uThinkWeight * uMotionAmp * 0.085 +
       inwardWave * frontFocus * uListenWeight * uMotionAmp * 0.075 +
       wakeWave * 0.18;
@@ -737,7 +755,8 @@ function getStateTargets(state: AssistantState, time: number, reducedMotion: boo
 export function mountGlobe(
   canvas: HTMLCanvasElement,
   container: HTMLElement,
-  initialState: AssistantState = 'idle'
+  initialState: AssistantState = 'idle',
+  options?: MountGlobeOptions
 ): GlobeController {
   const tiles = getSharedTiles();
 
@@ -796,12 +815,13 @@ export function mountGlobe(
   let viewH = Math.max(1, container.clientHeight);
   let resScale = 1.0;
   let dockedBoost = 1.0;
+  let flightUntilMs = 0;
   let rendererType: 'webgl' | '2d' = '2d';
 
   function syncCanvasSize() {
     viewW = Math.max(1, container.clientWidth);
     viewH = Math.max(1, container.clientHeight);
-    const dpr = Math.min((window.devicePixelRatio || 1) * dockedBoost, 2.5) * resScale;
+    const dpr = Math.min((window.devicePixelRatio || 1) * 1.45, 2.2) * resScale;
     const w = Math.max(1, Math.round(viewW * dpr));
     const h = Math.max(1, Math.round(viewH * dpr));
     if (canvas.width !== w) canvas.width = w;
@@ -838,6 +858,7 @@ export function mountGlobe(
       uProj: gl.getUniformLocation(coreProg, 'uProj'),
       uRadius: gl.getUniformLocation(coreProg, 'uRadius'),
       uKeyLight: gl.getUniformLocation(coreProg, 'uKeyLight'),
+      uDock: gl.getUniformLocation(coreProg, 'uDock'),
       uBrightness: gl.getUniformLocation(coreProg, 'uBrightness')
     };
 
@@ -864,6 +885,7 @@ export function mountGlobe(
       uHoverDir: gl.getUniformLocation(tileProg, 'uHoverDir'),
       uHoverStrength: gl.getUniformLocation(tileProg, 'uHoverStrength'),
       uTime: gl.getUniformLocation(tileProg, 'uTime'),
+      uScanBoot: gl.getUniformLocation(tileProg, 'uScanBoot'),
       uIntro: gl.getUniformLocation(tileProg, 'uIntro'),
       uMotionAmp: gl.getUniformLocation(tileProg, 'uMotionAmp'),
       uBrightness: gl.getUniformLocation(tileProg, 'uBrightness'),
@@ -939,6 +961,7 @@ export function mountGlobe(
       gl.uniform2f(coreLoc.uProj, projX, projY);
       gl.uniform1f(coreLoc.uRadius, 0.986);
       gl.uniform3fv(coreLoc.uKeyLight, keyLightVec);
+      gl.uniform1f(coreLoc.uDock, state.dockWeight);
       gl.uniform1f(coreLoc.uBrightness, state.brightness);
       gl.drawElements(gl.TRIANGLES, coreCount, gl.UNSIGNED_SHORT, 0);
 
@@ -977,6 +1000,7 @@ export function mountGlobe(
       gl.uniform3fv(tileLoc.uHoverDir, hoverDirVec);
       gl.uniform1f(tileLoc.uHoverStrength, state.hoverStrength);
       gl.uniform1f(tileLoc.uTime, state.time);
+      gl.uniform3f(tileLoc.uScanBoot, state.scanX, state.scanY, state.cinematic ? 1 : 0);
       gl.uniform1f(tileLoc.uIntro, state.intro);
       gl.uniform1f(tileLoc.uMotionAmp, state.motionAmp);
       gl.uniform1f(tileLoc.uBrightness, state.brightness);
@@ -1045,6 +1069,19 @@ export function mountGlobe(
       ctx.arc(cx0, cy0, R * 1.04, 0, TAU);
       ctx.fill();
 
+      if (state.dockWeight > 0) {
+        const limb = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, R * 1.06);
+        limb.addColorStop(0, 'rgba(0,0,0,0.28)');
+        limb.addColorStop(0.86, 'rgba(0,0,0,0.28)');
+        limb.addColorStop(0.943, 'rgba(154,204,255,0.56)');
+        limb.addColorStop(1, 'rgba(128,188,255,0)');
+        ctx.save();
+        ctx.globalAlpha = state.dockWeight;
+        ctx.fillStyle = limb;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+
       let count = 0;
       const m0 = rotMat[0];
       const m1 = rotMat[1];
@@ -1068,12 +1105,16 @@ export function mountGlobe(
         const nz = m2 * t.cx + m5 * t.cy + m8 * t.cz;
         if (nz <= 0.02) continue;
 
-        const introLocal = clamp((state.intro - t.stagger) / 0.54);
+        const delay = state.cinematic ? 0.46 * Math.abs(t.cx) : t.stagger;
+        const introLocal = clamp((state.intro - delay) / 0.54);
         const introEase = state.intro >= 0.999 ? 1 : 1 - (1 - introLocal) ** 4;
         const vis = smoothstep(0.02, 0.25, nz) * introEase;
 
-        let dynLift = 0;
-        let stateGlow = 0;
+        const crest = state.scanX || state.scanY
+          ? smoothstep(0.91, 1, (nx * state.scanX + ny * state.scanY) / Math.max(Math.hypot(nx, ny), 0.08)) : 0;
+        const glint = crest + (state.cinematic ? 4 * introLocal * (1 - introLocal) : 0);
+        let dynLift = glint * 0.045;
+        let stateGlow = glint * 0.36;
         if (state.motionAmp > 0.001) {
           if (state.speakWeight > 0.001) {
             const sb =
@@ -1174,7 +1215,7 @@ export function mountGlobe(
         premultipliedAlpha: true,
         depth: true,
         stencil: false,
-        preserveDrawingBuffer: false,
+        preserveDrawingBuffer: true,
         powerPreference: 'high-performance'
       });
       if (gl) {
@@ -1222,12 +1263,19 @@ export function mountGlobe(
   let wakeStartMs = -1;
   let yaw = -96 * RAD;
   let yawMomentum = reducedMotion ? 0 : 0.36;
+  let activeIntroDuration = INTRO_DURATION;
+  let cinematic = false;
+  let ripplePending = false;
+  let diagnostic = false;
+  let sweep = 0;
+  let lastNotifiedZoom = -Infinity;
   let introElapsed = reducedMotion ? INTRO_DURATION : 0;
 
   const onReducedMotionChange = (e: MediaQueryListEvent) => {
     reducedMotion = e.matches;
     if (reducedMotion) {
-      introElapsed = INTRO_DURATION;
+      if (cinematic) finishBoot();
+      introElapsed = activeIntroDuration;
       wakeStartMs = -1;
       speakSpring.val = 0;
       speakSpring.vel = 0;
@@ -1421,9 +1469,10 @@ export function mountGlobe(
     parallaxY: 0,
     hoverStrength: 0,
     time: 0,
-    intro: 1,
+    intro: 1, scanX: 0, scanY: 0, cinematic: false,
     motionAmp: 1,
     brightness: 1,
+    dockWeight: 0,
     coronaBoost: 1,
     speakWeight: 0,
     listenWeight: 0,
@@ -1477,14 +1526,43 @@ export function mountGlobe(
     return metrics;
   };
 
+  function triggerWakeRipple() {
+    if (destroyed || reducedMotion) return;
+    wakeStartMs = performance.now();
+    yawMomentum = Math.max(yawMomentum, 0.24);
+  }
+
+  function finishBoot() {
+    cinematic = ripplePending = false;
+    introElapsed = activeIntroDuration = INTRO_DURATION;
+    zoomSpring.val = targetZoom = 1;
+    zoomSpring.vel = stateZoomSpring.val = stateZoomSpring.vel = yawMomentum = 0;
+    coronaSpring.val = 1;
+    coronaSpring.vel = 0;
+    wakeStartMs = -1;
+    frameState.intro = frameState.zoom = 1;
+  }
+
   function tick(now: number) {
     rafId = 0;
     if (destroyed) return;
+    if (flightUntilMs) {
+      if (now < flightUntilMs) {
+        prevNow = now;
+        scheduleNext();
+        return;
+      }
+      flightUntilMs = 0;
+      prevNow = now;
+    }
 
     const rawMs = now - prevNow;
     prevNow = now;
     const dt = clamp(rawMs / 1000, 0, 0.05);
     elapsedTime += dt;
+    const dockTarget = dockedBoost > 1 ? 1 : 0;
+    const weight = mix(frameState.dockWeight, dockTarget, reducedMotion ? 1 : 1 - Math.exp(-10 * dt));
+    frameState.dockWeight = Math.abs(weight - dockTarget) < 0.007 ? dockTarget : weight;
 
     if (rawMs > 4 && rawMs < 200) {
       emaFrameMs = emaFrameMs * 0.92 + rawMs * 0.08;
@@ -1500,8 +1578,13 @@ export function mountGlobe(
       }
     }
 
-    if (!reducedMotion && introElapsed < INTRO_DURATION) {
-      introElapsed = Math.min(INTRO_DURATION, introElapsed + dt);
+    if (!reducedMotion && introElapsed < activeIntroDuration) {
+      introElapsed = Math.min(activeIntroDuration, introElapsed + (cinematic ? Math.max(0, rawMs / 1000) : dt));
+      if (ripplePending && introElapsed >= activeIntroDuration * 0.75) {
+        ripplePending = false;
+        triggerWakeRipple();
+      }
+      if (introElapsed >= activeIntroDuration) cinematic = false;
     }
 
     const targets = getStateTargets(assistantState, elapsedTime, reducedMotion);
@@ -1537,7 +1620,7 @@ export function mountGlobe(
 
     if (dragPointer === null) {
       stepSpring(pitchSpring, targetPitch, 4.0, 1.0, dt);
-      yaw = (yaw + (CRUISE_SPEED * speedSpring.val + yawMomentum) * dt) % TAU;
+      yaw = (yaw + (mix(CRUISE_SPEED, CRUISE_SPEED * 0.36, frameState.dockWeight) * speedSpring.val + yawMomentum) * dt) % TAU;
       yawMomentum *= Math.exp(-3.1 * dt);
     }
 
@@ -1558,7 +1641,10 @@ export function mountGlobe(
 
     if (!contextLost) {
       const parallaxRad = 3.6 * RAD;
-      frameState.yaw = yaw + parallaxXSpring.val * parallaxRad * 0.45;
+      const scanning = diagnostic && !reducedMotion;
+      frameState.scanX = scanning ? Math.cos(sweep) : 0;
+      frameState.scanY = scanning ? -Math.sin(sweep) : 0;
+      frameState.yaw = yaw + frameState.scanY * 0.024 + parallaxXSpring.val * parallaxRad * 0.45;
       frameState.pitch = pitchSpring.val + parallaxYSpring.val * parallaxRad;
       frameState.roll = BASE_ROLL - parallaxXSpring.val * parallaxRad * 0.35;
       frameState.zoom = zoomSpring.val + stateZoomSpring.val;
@@ -1566,17 +1652,23 @@ export function mountGlobe(
       frameState.parallaxY = parallaxYSpring.val;
       frameState.hoverStrength = clamp(hoverStrengthSpring.val, 0, 1);
       frameState.time = elapsedTime;
-      frameState.intro = introElapsed / INTRO_DURATION;
+      frameState.cinematic = cinematic;
+      frameState.intro = clamp(introElapsed / activeIntroDuration);
       frameState.motionAmp = reducedMotion ? 0.0 : clamp(motionAmpSpring.val, 0, 1);
-      frameState.brightness = brightnessSpring.val;
-      frameState.coronaBoost = coronaSpring.val;
+      frameState.brightness = brightnessSpring.val * mix(1, 0.72, frameState.dockWeight);
+      frameState.coronaBoost = coronaSpring.val + (scanning ? 0.42 : 0) + 0.38 * frameState.dockWeight;
       frameState.speakWeight = reducedMotion ? 0.0 : clamp(speakSpring.val, 0, 1);
       frameState.listenWeight = reducedMotion ? 0.0 : clamp(listenSpring.val, 0, 1);
-      frameState.thinkWeight = reducedMotion ? 0.0 : clamp(thinkSpring.val, 0, 1);
+      frameState.thinkWeight = reducedMotion ? 0.0 : clamp(thinkSpring.val, scanning ? 0.72 : 0, 1);
       frameState.wakeProgress = wakeProgress;
       frameState.wakeEnvelope = wakeEnvelope;
 
       renderFn(frameState);
+      if (Math.abs(frameState.zoom - lastNotifiedZoom) > 0.0005) {
+        lastNotifiedZoom = frameState.zoom;
+        options?.onZoomFrame?.(lastNotifiedZoom);
+        if (destroyed) return;
+      }
     }
 
     publishMetrics();
@@ -1590,19 +1682,34 @@ export function mountGlobe(
       assistantState = next;
     },
     setDocked(docked: boolean) {
-      const nextBoost = docked ? 1.85 : 1.0;
-      if (Math.abs(nextBoost - dockedBoost) > 0.01) {
-        dockedBoost = nextBoost;
-        syncCanvasSize();
-      }
+      dockedBoost = docked ? 1.85 : 1.0;
     },
-    triggerWakeRipple() {
-      if (reducedMotion) return;
-      wakeStartMs = performance.now();
-      yawMomentum = Math.max(yawMomentum, 0.24);
+    beginDockTransition(docked: boolean, durationMs = 460) {
+      dockedBoost = docked ? 1.85 : 1.0;
+      if (!destroyed && !contextLost) renderFn(frameState);
+      flightUntilMs = performance.now() + Math.max(0, durationMs);
+    },
+    triggerWakeRipple,
+    getZoom: () => zoomSpring.val + stateZoomSpring.val,
+    setDiagnosticScan(active, sweepAngleRad = 0) {
+      diagnostic = active;
+      sweep = sweepAngleRad;
+    },
+    playCinematicBoot(durationMs = 2600) {
+      if (destroyed) return;
+      finishBoot();
+      if (reducedMotion || !Number.isFinite(durationMs) || durationMs <= 0) return;
+      cinematic = ripplePending = true;
+      activeIntroDuration = durationMs / 1000;
+      introElapsed = 0;
+      zoomSpring.val = 0.36;
+      yawMomentum = 1.85;
+      coronaSpring.val = 2.4;
     },
     playBootHandoff() {
       if (reducedMotion) return;
+      cinematic = ripplePending = false;
+      activeIntroDuration = INTRO_DURATION;
       zoomSpring.val = 0.72;
       zoomSpring.vel = 0;
       targetZoom = 1.0;
@@ -1617,6 +1724,7 @@ export function mountGlobe(
     },
     getMetrics: publishMetrics,
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (rafId) {
         cancelAnimationFrame(rafId);

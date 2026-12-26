@@ -1,4 +1,5 @@
 import type { AssistantState } from '../types/dongchen';
+import type { DockSide } from './arcGeometry';
 
 /**
  * 东辰 · 飘渺丝绸白色粉末粒子引擎（严格从左往右层流漂移）
@@ -18,10 +19,20 @@ export interface SilkDustAnchor {
   globeRadius: number;
 }
 
+export interface SilkDustDock {
+  side: DockSide;
+  clearLeft: number;
+  clearRight: number;
+  clearTop?: number;
+  clearBottom?: number;
+}
+
 export interface SilkDustController {
+  setDocked: (dock: SilkDustDock | null) => void;
   setAnchor: (anchor: SilkDustAnchor) => void;
   setState: (state: AssistantState) => void;
   triggerWakeGust: () => void;
+  setTransitioning: (active: boolean) => void;
   destroy: () => void;
 }
 
@@ -257,9 +268,11 @@ export function mountSilkDust(
   const ctx = canvas.getContext('2d', { alpha: true });
   if (!ctx) {
     return {
+      setDocked: () => {},
       setAnchor: () => {},
       setState: () => {},
       triggerWakeGust: () => {},
+      setTransitioning: () => {},
       destroy: () => {}
     };
   }
@@ -319,6 +332,7 @@ export function mountSilkDust(
   let rafId: number | null = null;
   let lastFrameMs = 0;
   let destroyed = false;
+  let transitioning = false;
 
   const mediaReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = mediaReduced.matches;
@@ -389,6 +403,9 @@ export function mountSilkDust(
     ctx.restore();
   };
 
+  let dockBounds: SilkDustDock | null = null;
+  let dockTarget = 0;
+  let dockFade = 0;
   const renderFrame = (dt: number) => {
     const targetSpeed =
       assistantState === 'speaking'
@@ -480,6 +497,30 @@ export function mountSilkDust(
     }
 
     ctx.restore();
+
+    // Mask the composited layer once, including the soft edges of each sprite.
+    dockFade += (dockTarget - dockFade) * (reducedMotion ? 1 : 1 - Math.exp(-10 * dt));
+    if (Math.abs(dockTarget - dockFade) < 0.005) dockFade = dockTarget;
+    if (dockBounds && dockFade && width > 0) {
+      const vertical = dockBounds.side === 'top' || dockBounds.side === 'bottom';
+      const axisSize = vertical ? height : width;
+      const mask = vertical ? ctx.createLinearGradient(0, 0, 0, height) : ctx.createLinearGradient(0, 0, width, 0);
+      const outer = `rgba(0,0,0,${1 - dockFade * 0.15})`;
+      const inner = `rgba(0,0,0,${1 - dockFade * 0.78})`;
+      const stop = (x: number, color: string) => mask.addColorStop(Math.max(0, Math.min(1, x / axisSize)), color);
+      if (vertical) {
+        const start = dockBounds.clearTop ?? 0, end = dockBounds.clearBottom ?? height;
+        stop(Math.max(0, start - 24), outer); stop(start, inner); stop(end, inner); stop(Math.min(height, end + 24), outer);
+      } else {
+        const { clearLeft, clearRight } = dockBounds;
+        stop(Math.max(0, clearLeft - 24), outer); stop(clearLeft, inner); stop(clearRight, inner); stop(Math.min(width, clearRight + 24), outer);
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = mask;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
   };
 
   const loop = (now: number) => {
@@ -488,6 +529,7 @@ export function mountSilkDust(
       rafId = null;
       return;
     }
+    if (transitioning) { rafId = window.requestAnimationFrame(loop); return; }
     const dt = lastFrameMs === 0 ? 0.016 : Math.min(0.05, Math.max(0.001, (now - lastFrameMs) / 1000));
     lastFrameMs = now;
     renderFrame(dt);
@@ -545,12 +587,25 @@ export function mountSilkDust(
   mediaReduced.addEventListener('change', handleReducedChange);
 
   return {
+    setDocked: (dock) => {
+      if (destroyed) return;
+      if (dock) dockBounds = { ...dock };
+      dockTarget = dock ? 1 : 0;
+      if (reducedMotion) renderFrame(0);
+    },
     setAnchor: (next) => {
       anchor = { ...next };
       if (reducedMotion) renderFrame(0);
     },
     setState: (next) => {
       assistantState = next;
+    },
+    setTransitioning: (active) => {
+      if (transitioning && !active) lastFrameMs = 0;
+      transitioning = active;
+      if (!active && !rafId && !destroyed && !document.hidden && !reducedMotion) {
+        rafId = window.requestAnimationFrame(loop);
+      }
     },
     triggerWakeGust: () => {
       if (!reducedMotion) {

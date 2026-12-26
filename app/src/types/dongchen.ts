@@ -63,6 +63,8 @@ export interface DailyBriefingResponse {
 
 export type VoiceTtsScene = 'greeting' | 'briefing' | 'reminder' | 'chat';
 
+export type VoiceDispatchScene = VoiceTtsScene | 'audition';
+
 export interface VoiceTtsResponse {
   text: string;
   scene: VoiceTtsScene;
@@ -80,6 +82,111 @@ export interface VoiceTtsResponse {
   reason: string | null;
 }
 
+export interface VoiceDispatchItem {
+  status: 'pending' | 'ready';
+  text: string;
+  audio_url: string | null;
+  scene?: VoiceTtsScene;
+  voice_id?: string;
+  speed?: number;
+  pitch?: number;
+  hash?: string;
+  clipped?: boolean;
+  cached?: boolean;
+  chars_used?: number;
+  degraded?: boolean;
+  fallback_text_only?: boolean;
+  engine?: 'minimax' | 'pyttsx3' | 'text';
+  reason?: string | null;
+}
+
+export interface VoiceDispatchResponse {
+  job_id: string;
+  seq?: number;
+  source?: string;
+  generation: number;
+  scene: VoiceDispatchScene;
+  priority: number;
+  interrupt: boolean;
+  muted: boolean;
+  suppressed: boolean;
+  reason: string | null;
+  deduplicated: boolean;
+  status: 'active' | 'queued' | 'suppressed' | 'cancelled' | 'completed';
+  items: VoiceDispatchItem[];
+  queue_depth: number;
+  prefetch_inflight: number;
+}
+
+export interface VoiceTestResponse extends VoiceTtsResponse {
+  ok: boolean;
+  latency_ms: number;
+  endpoint: string;
+  model: string;
+}
+
+export interface VoiceDispatcherStats {
+  dispatched: number;
+  cancelled: number;
+  cache_hits: number;
+  cache_misses: number;
+  degraded: number;
+  dedup_skipped: number;
+  suppressed: number;
+}
+
+export interface VoiceDispatcherSnapshot {
+  muted: boolean;
+  generation: number;
+  active_job: VoiceDispatchResponse | null;
+  queued_jobs: VoiceDispatchResponse[];
+  recent_jobs: VoiceDispatchResponse[];
+  queue_depth: number;
+  prefetch_inflight: number;
+  stats: VoiceDispatcherStats;
+  tts: VoiceStatusResponse;
+}
+
+export interface VoiceDispatchWsEvent {
+  event:
+    | 'dispatched'
+    | 'prefetch_ready'
+    | 'activated'
+    | 'completed'
+    | 'cancelled'
+    | 'suppressed'
+    | 'mute_changed';
+  job_id?: string;
+  index?: number;
+  item?: VoiceDispatchItem;
+  items?: VoiceDispatchItem[];
+  muted?: boolean;
+  scene?: VoiceDispatchScene;
+  priority?: number;
+  interrupt?: boolean;
+  queue_depth?: number;
+}
+
+export interface VoiceCacheStats {
+  totalFiles: number;
+  pinnedFiles: number;
+  totalHits: number;
+  savedChars: number;
+  totalBytes: number;
+  goldenCovered: number;
+  goldenTotal: number;
+  maxUnpinnedBytes: number;
+  topPhrases: string[];
+}
+
+export interface VoiceWarmupResponse {
+  total: number;
+  already_cached: number;
+  newly_cached: number;
+  skipped: number;
+  errors: number;
+}
+
 export interface VoiceStatusResponse {
   ttsReady: boolean;
   ttsLabel: string;
@@ -89,9 +196,13 @@ export interface VoiceStatusResponse {
   pitch: number;
   model: string;
   cachedAudio: number;
+  cacheStats?: VoiceCacheStats;
   cacheDir: string;
   asrReady: boolean;
   asrModel: string;
+  configured?: boolean;
+  endpoint?: string;
+  availableModels?: string[];
 }
 
 export interface VoiceAsrSuccess {
@@ -365,11 +476,339 @@ export interface ReminderEvent {
 }
 
 export interface WsEventEnvelope<T = unknown> {
-  type: 'telemetry' | 'assistant_state' | 'reminder' | 'task_progress' | 'subtitle';
+  type:
+    | 'telemetry'
+    | 'assistant_state'
+    | 'reminder'
+    | 'task_progress'
+    | 'subtitle'
+    | 'voice_dispatch'
+    | 'cloud_update'
+    | 'cloud_push';
   ts: string;
   payload: T;
+}
+
+/* ===== 云端推送与 OTA 自动更新 ===== */
+
+export interface CloudUpdateEvent {
+  id?: string;
+  version: string;
+  current_version?: string;
+  has_update?: boolean;
+  notes: string;
+  pub_date?: string | null;
+  manifest_url: string;
+  mandatory?: boolean;
+  received_at?: string;
+}
+
+export interface CloudPushEvent {
+  id: string;
+  title: string;
+  message: string;
+  speak?: boolean;
+  category?: string;
+  priority?: number;
+  created_at: string;
+}
+
+export interface CloudStatusResponse {
+  enabled: boolean;
+  connected: boolean;
+  server_url: string;
+  manifest_url: string;
+  current_version: string;
+  last_event_at: string | null;
+  last_error: string | null;
+  latest_release: CloudUpdateEvent | null;
+  recent_pushes: CloudPushEvent[];
+}
+
+export interface CloudUpdateCheckResponse {
+  ok: boolean;
+  has_update: boolean;
+  current_version: string;
+  latest_version: string | null;
+  notes: string;
+  pub_date: string | null;
+  manifest_url: string;
+  platform_url: string | null;
+  signature_present: boolean;
+  error: string | null;
+}
+
+export interface DesktopUpdateCheckResult {
+  available: boolean;
+  current_version: string;
+  version: string | null;
+  notes: string;
+  date: string | null;
+}
+
+export interface DesktopUpdateProgress {
+  stage: 'downloading' | 'installing' | 'restarting';
+  downloaded?: number;
+  total?: number | null;
+  percent: number;
 }
 
 export type DrawerModuleTab = 'memory' | 'news' | 'health' | 'sysadmin';
 
 export type ReservedDrawerTab = 'modules' | 'memory' | 'settings' | null;
+
+/* ===== 阶段 4：完整可视化设置中心 & ICS 日历导入 ===== */
+
+export interface AppCatalogEntry {
+  id: string;
+  label: string;
+}
+
+export interface SettingsPayload {
+  city: string;
+  nickname: string;
+  tts_speed: number;
+  tts_daily_limit: number;
+  tts_monthly_limit: number;
+  codex_daily_limit: number;
+  dnd_start: string;
+  dnd_end: string;
+  sleep_at: string;
+  sedentary_minutes: number;
+  cooldown_minutes: number;
+  sedentary_enabled: boolean;
+  sleep_enabled: boolean;
+  water_enabled: boolean;
+  schedule_enabled: boolean;
+  sysadmin_allowed_apps: string[];
+  available_apps: AppCatalogEntry[];
+  autostart_enabled: boolean;
+  autostart_supported: boolean;
+  minimax_api_key_configured: boolean;
+  minimax_api_key_hint: string;
+  minimax_group_id_configured: boolean;
+  minimax_group_id_hint: string;
+  minimax_tts_model: string;
+  minimax_tts_url: string;
+  minimax_chat_model: string;
+  available_tts_models: string[];
+  cloud_push_enabled: boolean;
+  cloud_push_url: string;
+  cloud_push_token_configured: boolean;
+  cloud_push_token_hint: string;
+  update_manifest_url: string;
+  app_version: string;
+  data_dir: string;
+  available_cities: string[];
+  /* v0.3.0 三槽位外接记忆模型与主动预判配置 */
+  memory_embed_url?: string;
+  memory_embed_model?: string;
+  memory_embed_api_key_configured?: boolean;
+  memory_embed_api_key_hint?: string;
+  memory_fast_url?: string;
+  memory_fast_model?: string;
+  memory_fast_api_key_configured?: boolean;
+  memory_fast_api_key_hint?: string;
+  memory_deep_url?: string;
+  memory_deep_model?: string;
+  memory_deep_api_key_configured?: boolean;
+  memory_deep_api_key_hint?: string;
+  proactive_willingness_threshold?: number;
+  sleep_consolidate_time?: string;
+  tts_warmup_on_boot?: boolean;
+  proactive_voice_enabled?: boolean;
+}
+
+export type SettingsPatchPayload = Partial<
+  Pick<
+    SettingsPayload,
+    | 'city'
+    | 'nickname'
+    | 'tts_speed'
+    | 'tts_daily_limit'
+    | 'tts_monthly_limit'
+    | 'codex_daily_limit'
+    | 'dnd_start'
+    | 'dnd_end'
+    | 'sleep_at'
+    | 'sedentary_minutes'
+    | 'cooldown_minutes'
+    | 'sedentary_enabled'
+    | 'sleep_enabled'
+    | 'water_enabled'
+    | 'schedule_enabled'
+    | 'sysadmin_allowed_apps'
+    | 'autostart_enabled'
+    | 'minimax_tts_model'
+    | 'minimax_tts_url'
+    | 'minimax_chat_model'
+    | 'cloud_push_enabled'
+    | 'cloud_push_url'
+    | 'update_manifest_url'
+    | 'memory_embed_url'
+    | 'memory_embed_model'
+    | 'memory_fast_url'
+    | 'memory_fast_model'
+    | 'memory_deep_url'
+    | 'memory_deep_model'
+    | 'proactive_willingness_threshold'
+    | 'sleep_consolidate_time'
+    | 'tts_warmup_on_boot'
+    | 'proactive_voice_enabled'
+  >
+> & {
+  minimax_api_key?: string;
+  clear_minimax_api_key?: boolean;
+  minimax_group_id?: string;
+  cloud_push_token?: string;
+  clear_cloud_push_token?: boolean;
+  memory_embed_api_key?: string;
+  clear_memory_embed_api_key?: boolean;
+  memory_fast_api_key?: string;
+  clear_memory_fast_api_key?: boolean;
+  memory_deep_api_key?: string;
+  clear_memory_deep_api_key?: boolean;
+};
+
+/* ===== v0.3.0 神经时态认知记忆森林 & 主动预判雷达 ===== */
+
+export interface MemoryTreeNode {
+  id: string;
+  name: string;
+  domain: string;
+  parent_id: string | null;
+  weight: number;
+  tree_version: number;
+  neuron_count: number;
+  updated_at: string;
+}
+
+export interface MemoryNeuronItem {
+  id: string;
+  tree_id: string;
+  kind: 'anchor' | 'episode' | 'fact' | 'procedure' | string;
+  content: string;
+  tags: string[];
+  importance: number;
+  state: 'ACTIVE' | 'DORMANT' | 'DELETED' | string;
+  valid_from: string;
+  valid_until: string | null;
+  superseded_by: string | null;
+  pinned: boolean;
+  recall_count: number;
+  activation: number;
+}
+
+export interface DormantNeuronItem {
+  id: string;
+  tree_id?: string;
+  content: string;
+  valid_from?: string;
+  valid_until?: string | null;
+  wakeup_reason?: string;
+  superseded_by_content: string | null;
+}
+
+export interface MemoryFiberItem {
+  id: string;
+  src_id: string;
+  dst_id: string;
+  fiber_type: string;
+  relation: string;
+  weight: number;
+  inhibition: number;
+}
+
+export interface ProactiveAnticipationItem {
+  id: string;
+  tree_id?: string;
+  title: string;
+  spoken_prompt: string;
+  trigger_type?: string;
+  willingness: number;
+  should_speak: boolean;
+  should_surface: boolean;
+}
+
+export interface HabitPatternItem {
+  id: string;
+  domain: string;
+  pattern_key: string;
+  accept_count: number;
+  dismiss_count: number;
+  interruption_cost: number;
+  confidence: number;
+  updated_at: string;
+}
+
+export interface MemoryModelSlotStatus {
+  configured: boolean;
+  provider: string | null;
+  model: string;
+  api_key_hint: string;
+}
+
+export interface MemoryForestResponse {
+  trees: MemoryTreeNode[];
+  summary: {
+    active_neurons: number;
+    dormant_neurons: number;
+    total_fibers: number;
+    primed_capsules: number;
+    pending_triggers: number;
+    habit_patterns: number;
+  };
+  neurons: MemoryNeuronItem[];
+  dormant_neurons: DormantNeuronItem[];
+  fibers: MemoryFiberItem[];
+  anticipations: ProactiveAnticipationItem[];
+  habits: HabitPatternItem[];
+  model_router: Record<'embed' | 'fast' | 'deep', MemoryModelSlotStatus>;
+}
+
+export interface MemoryRecallResponse {
+  active_memories: Array<{
+    id: string;
+    category: string;
+    content: string;
+    tags: string[];
+    importance: number;
+    similarity?: number;
+  }>;
+  dormant_chain: DormantNeuronItem[];
+  primed_hit: boolean;
+  intent: string;
+  steering_trace: Array<{
+    from_id: string;
+    to_id: string;
+    hop: number;
+    flow: number;
+    align: number;
+    pruned: boolean;
+    reason: string;
+  }>;
+  activated_fibers: Array<{
+    id: string;
+    src_id: string;
+    dst_id: string;
+    type: string;
+    relation: string;
+  }>;
+  latency_ms: number;
+}
+
+export interface SleepConsolidationResponse {
+  backfilled: number;
+  decayed: number;
+  split_trees: string[];
+  habits_updated: number;
+  anticipations_created: number;
+  used_deep_model: boolean;
+  completed_at: string;
+}
+
+export interface IcsImportResponse {
+  imported: number;
+  skipped: number;
+  reminders: ReminderRule[];
+}

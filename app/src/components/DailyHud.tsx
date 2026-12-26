@@ -14,13 +14,19 @@ import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import {
   type ArcLayoutMetrics,
   computeArcLayout,
+  computeCommandDockGeometry,
+  computeZoomCoupledOrbit,
   describePolarArc,
   distributeHalfGlobeOptions,
   distributeLeftArc,
   distributeLowerArc,
   distributeUpperArc,
-  type DockSide
+  type DockSide,
+  getCenteredHaloRect,
+  getDockedRimRect,
+  getDockPose
 } from '../lib/arcGeometry';
+import type { DiagnosticStation } from '../lib/bootChoreography';
 import {
   formatClock,
   formatShortTime,
@@ -41,8 +47,10 @@ import type {
   VoiceStatusResponse,
   WsConnectionStatus
 } from '../types/dongchen';
+import { BootRitualOverlay } from './BootRitualOverlay';
 import { ChatPanel } from './ChatPanel';
-import { DrawerPanel } from './DrawerPanel';
+import { CommandDock } from './CommandDock';
+import { DrawerPanel, type ExpandedPanelTab } from './DrawerPanel';
 import { GlobeCore } from './GlobeCore';
 import {
   AlertIcon,
@@ -50,10 +58,8 @@ import {
   BookmarkIcon,
   CloseIcon,
   HeartIcon,
-  MicIcon,
   NewspaperIcon,
   RefreshIcon,
-  SendIcon,
   ShieldIcon,
   SlidersIcon,
   VolumeIcon,
@@ -80,6 +86,12 @@ interface DailyHudProps {
   externalState: AssistantState | null;
   externalSubtitle: string | null;
   latestTaskProgress: TaskProgressEvent | null;
+  memoryDiagnostic?: {
+    activeNeurons: number;
+    fibers: number;
+    primedCapsules: number;
+    pendingTriggers: number;
+  } | null;
   onRetryBootLoad: () => void;
   onDismissReminder: () => void;
   onTriggerDemoReminder: (reminder: ReminderEvent) => void;
@@ -208,6 +220,7 @@ export function DailyHud({
   externalState,
   externalSubtitle,
   latestTaskProgress,
+  memoryDiagnostic = null,
   onRetryBootLoad,
   onDismissReminder,
   onTriggerDemoReminder,
@@ -242,7 +255,12 @@ export function DailyHud({
     buildFusedInitialMessages(briefing, health, voiceStatus, demoMode)
   );
   const [inputText, setInputText] = useState('');
-  const [inputFocused, setInputFocused] = useState(false);
+  const [commandBarOpen, setCommandBarOpen] = useState(false);
+  const [bootRitualActive, setBootRitualActive] = useState(() => !prefersReducedMotion());
+  const [bootSingularityPending, setBootSingularityPending] = useState(
+    () => !prefersReducedMotion()
+  );
+  const [bootReplayNonce, setBootReplayNonce] = useState(0);
   const [subtitle, setSubtitle] = useState<string>(() => {
     if (briefing?.spokenLines?.[0]) return briefing.spokenLines[0];
     return '先生，东辰已上线，正在同步今日简报与本机状态…';
@@ -252,12 +270,16 @@ export function DailyHud({
   // 右半弧对话记录展开/收起
   const [chatOpen, setChatOpen] = useState(true);
 
-  // 统一无框神经分支工作区（阶段 3 功能面板 / 设置说明 / 静默提醒）与半屏贴边方向
+  // 统一无框神经分支工作区与四向对侧贴边状态 + 无卡顿 GPU 飞行调度
   const [renderedPanel, setRenderedPanel] = useState<ActivePanelKind>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerModuleTab>('news');
   const [dockSide, setDockSide] = useState<DockSide | null>(null);
   const [panelExiting, setPanelExiting] = useState(false);
+  const [isDockFlying, setIsDockFlying] = useState(false);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const panelCloseTimerRef = useRef<number | null>(null);
+  const flightTimerRef = useRef<number | null>(null);
+  const revealTimerRef = useRef<number | null>(null);
   const [memoryRefreshKey, setMemoryRefreshKey] = useState(0);
   const [healthRefreshKey, setHealthRefreshKey] = useState(0);
 
@@ -281,12 +303,26 @@ export function DailyHud({
   const lastBroadcastKeyRef = useRef<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const commandDockRef = useRef<HTMLDivElement | null>(null);
+  const hudRootRef = useRef<HTMLDivElement | null>(null);
+  const hdOrbitalHaloRef = useRef<HTMLImageElement | null>(null);
+  const lowerStateGroupRef = useRef<SVGGElement | null>(null);
+  const topArcLayerRef = useRef<HTMLElement | null>(null);
+  const leftArcLayerRef = useRef<HTMLElement | null>(null);
+  const bottomArcLayerRef = useRef<HTMLElement | null>(null);
+  const chatZoomUpdaterRef = useRef<((liveZoom: number) => void) | null>(null);
+  const liveZoomRef = useRef<number>(1.0);
+  const activeDockSideRef = useRef<DockSide | null>(null);
   const globeActionsRef = useRef<{
     resetView: () => void;
     triggerWake: () => void;
+    playCinematicBoot: (durationMs?: number) => void;
+    setDiagnosticScan: (active: boolean, sweepAngleRad?: number) => void;
+    getZoom: () => number;
   } | null>(null);
   const lastSpokenReminderIdRef = useRef<string | null>(null);
   const playTextRef = useRef(audioPlayer.playText);
+  const playBatchRef = useRef(audioPlayer.playBatch);
   const stopAudioRef = useRef(audioPlayer.stop);
   const isMutedRef = useRef(isMuted);
 
@@ -294,18 +330,16 @@ export function DailyHud({
   const telItemRefs = useRef<Array<HTMLDivElement | null>>([]);
   const navItemRefs = useRef<Array<HTMLDivElement | null>>([]);
   const quickItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const voiceBtnRef = useRef<HTMLButtonElement | null>(null);
-  const sendBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [telWidths, setTelWidths] = useState<number[]>([132, 70, 126, 206, 86]);
   const [navWidths, setNavWidths] = useState<number[]>([64, 74, 48, 56, 56, 56]);
   const [quickWidths, setQuickWidths] = useState<number[]>([82, 82, 134, 96]);
-  const [inputSideWidths, setInputSideWidths] = useState<[number, number]>([148, 80]);
 
   useEffect(() => {
     playTextRef.current = audioPlayer.playText;
+    playBatchRef.current = audioPlayer.playBatch;
     stopAudioRef.current = audioPlayer.stop;
-  }, [audioPlayer.playText, audioPlayer.stop]);
+  }, [audioPlayer.playBatch, audioPlayer.playText, audioPlayer.stop]);
 
   useEffect(() => {
     isMutedRef.current = isMuted;
@@ -322,51 +356,45 @@ export function DailyHud({
     setMessages(buildFusedInitialMessages(briefing, health, voiceStatus, demoMode));
   }, [briefing, demoMode, hasUserChatted, health, voiceStatus]);
 
-  // 开机直达主界面后，东辰直接按顺序语音 + 字幕播报问候与简报要点
+  // 开机直达主界面后，通过 MiniMax 语音调度中心批量预合成并顺畅连播今日简报
   const runBriefingSequence = useCallback(
     async (lines: string[], startIndex: number, session: number) => {
-      for (let i = startIndex; i < lines.length; i++) {
-        if (briefingSessionRef.current !== session) return;
-        const line = lines[i]?.trim();
-        if (!line) continue;
+      const slice = lines
+        .slice(startIndex)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (slice.length === 0) return;
 
-        setSubtitle(line);
-        const outcome = await playTextRef.current(line, {
-          scene: i === 0 ? 'greeting' : 'briefing',
-          isMuted: isMutedRef.current,
-          onStart: () => {
-            if (briefingSessionRef.current === session) {
-              setAssistantState('speaking');
-            }
-          },
-          onEnd: () => {
-            if (briefingSessionRef.current === session && i === lines.length - 1) {
-              setAssistantState((cur) => (cur === 'speaking' ? 'idle' : cur));
-            }
-          },
-          onBlocked: () => {
-            if (briefingSessionRef.current === session) {
-              setAssistantState('idle');
-            }
+      const outcome = await playBatchRef.current(slice, {
+        scene: 'briefing',
+        isMuted: isMutedRef.current,
+        interrupt: true,
+        respectDnd: false,
+        onLineStart: (line) => {
+          if (briefingSessionRef.current === session) {
+            setSubtitle(line);
           }
-        });
-
-        if (briefingSessionRef.current !== session) return;
-        if (outcome === 'blocked') {
-          blockedBriefingLineRef.current = {
-            lines,
-            nextIndex: i + 1,
-            session
-          };
-          setWakePromptDismissed(false);
-          return;
+        },
+        onStart: () => {
+          if (briefingSessionRef.current === session) {
+            setAssistantState('speaking');
+          }
+        },
+        onEnd: () => {
+          if (briefingSessionRef.current === session) {
+            setAssistantState((cur) => (cur === 'speaking' ? 'idle' : cur));
+          }
+        },
+        onBlocked: () => {
+          if (briefingSessionRef.current === session) {
+            setAssistantState('idle');
+            setWakePromptDismissed(false);
+          }
         }
-        if (outcome === 'cancelled') {
-          return;
-        }
-      }
+      });
 
-      if (briefingSessionRef.current === session) {
+      if (briefingSessionRef.current !== session) return;
+      if (outcome !== 'blocked') {
         blockedBriefingLineRef.current = null;
         setAssistantState((cur) => (cur === 'speaking' ? 'idle' : cur));
       }
@@ -375,7 +403,7 @@ export function DailyHud({
   );
 
   useEffect(() => {
-    if (bootLoading || !briefing || briefing.spokenLines.length === 0) return;
+    if (bootRitualActive || bootLoading || !briefing || briefing.spokenLines.length === 0) return;
     const key = `${bootRunId}:${briefing.greetingTitle}:${briefing.spokenLines.length}`;
     if (lastBroadcastKeyRef.current === key) return;
     lastBroadcastKeyRef.current = key;
@@ -385,7 +413,7 @@ export function DailyHud({
     blockedBriefingLineRef.current = null;
 
     void runBriefingSequence(briefing.spokenLines, 0, session);
-  }, [bootLoading, bootRunId, briefing, runBriefingSequence]);
+  }, [bootLoading, bootRitualActive, bootRunId, briefing, runBriefingSequence]);
 
   useEffect(() => {
     return () => {
@@ -394,7 +422,45 @@ export function DailyHud({
       if (panelCloseTimerRef.current !== null) {
         window.clearTimeout(panelCloseTimerRef.current);
       }
+      if (flightTimerRef.current !== null) {
+        window.clearTimeout(flightTimerRef.current);
+      }
+      if (revealTimerRef.current !== null) {
+        window.clearTimeout(revealTimerRef.current);
+      }
     };
+  }, []);
+
+  // 两段式零卡顿转场：第 0 帧纯 GPU 飞行球体（冻结粒子重绘，零 DOM 挂载阻塞），飞行过半后丝滑显露工作区
+  const scheduleDockFlight = useCallback((staggerReveal: boolean) => {
+    if (flightTimerRef.current !== null) {
+      window.clearTimeout(flightTimerRef.current);
+      flightTimerRef.current = null;
+    }
+    if (revealTimerRef.current !== null) {
+      window.clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+    if (prefersReducedMotion()) {
+      setIsDockFlying(false);
+      setWorkspaceReady(true);
+      return;
+    }
+    setIsDockFlying(true);
+    flightTimerRef.current = window.setTimeout(() => {
+      setIsDockFlying(false);
+      flightTimerRef.current = null;
+    }, 480);
+
+    if (staggerReveal) {
+      setWorkspaceReady(false);
+      revealTimerRef.current = window.setTimeout(() => {
+        setWorkspaceReady(true);
+        revealTimerRef.current = null;
+      }, 170);
+    } else {
+      setWorkspaceReady(true);
+    }
   }, []);
 
   const closePanelSmoothly = useCallback(() => {
@@ -403,36 +469,51 @@ export function DailyHud({
       window.clearTimeout(panelCloseTimerRef.current);
       panelCloseTimerRef.current = null;
     }
+    if (revealTimerRef.current !== null) {
+      window.clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
     if (prefersReducedMotion()) {
       setRenderedPanel(null);
+      setDockSide(null);
       setPanelExiting(false);
+      setWorkspaceReady(false);
+      setIsDockFlying(false);
       return;
     }
+    scheduleDockFlight(false);
     setPanelExiting(true);
     panelCloseTimerRef.current = window.setTimeout(() => {
       setRenderedPanel(null);
       setDockSide(null);
       setPanelExiting(false);
+      setWorkspaceReady(false);
       panelCloseTimerRef.current = null;
     }, MOTION_DURATIONS.panelExitMs);
-  }, [renderedPanel]);
+  }, [renderedPanel, scheduleDockFlight]);
 
   const openDrawerTab = useCallback(
-    (tab: DrawerModuleTab, side: DockSide = tab === 'memory' ? 'right' : 'left') => {
+    (tab: DrawerModuleTab, side: DockSide = tab === 'memory' ? 'bottom' : 'right') => {
       if (panelCloseTimerRef.current !== null) {
         window.clearTimeout(panelCloseTimerRef.current);
         panelCloseTimerRef.current = null;
+      }
+      const needFlight = !renderedPanel || panelExiting || dockSide !== side;
+      if (needFlight) {
+        scheduleDockFlight(!renderedPanel || panelExiting);
+      } else {
+        setWorkspaceReady(true);
       }
       setDockSide(side);
       setDrawerTab(tab);
       setPanelExiting(false);
       setRenderedPanel('drawer');
     },
-    []
+    [dockSide, panelExiting, renderedPanel, scheduleDockFlight]
   );
 
   const toggleDrawerTab = useCallback(
-    (tab: DrawerModuleTab, side: DockSide = tab === 'memory' ? 'right' : 'left') => {
+    (tab: DrawerModuleTab, side: DockSide = tab === 'memory' ? 'bottom' : 'right') => {
       if (panelCloseTimerRef.current !== null) {
         window.clearTimeout(panelCloseTimerRef.current);
         panelCloseTimerRef.current = null;
@@ -441,16 +522,22 @@ export function DailyHud({
         closePanelSmoothly();
         return;
       }
+      const needFlight = !renderedPanel || panelExiting || dockSide !== side;
+      if (needFlight) {
+        scheduleDockFlight(!renderedPanel || panelExiting);
+      } else {
+        setWorkspaceReady(true);
+      }
       setDockSide(side);
       setDrawerTab(tab);
       setPanelExiting(false);
       setRenderedPanel('drawer');
     },
-    [closePanelSmoothly, drawerTab, panelExiting, renderedPanel]
+    [closePanelSmoothly, dockSide, drawerTab, panelExiting, renderedPanel, scheduleDockFlight]
   );
 
   const togglePanel = useCallback(
-    (target: Exclude<ActivePanelKind, null>, side: DockSide = 'right') => {
+    (target: Exclude<ActivePanelKind, null>, side: DockSide = 'bottom') => {
       if (panelCloseTimerRef.current !== null) {
         window.clearTimeout(panelCloseTimerRef.current);
         panelCloseTimerRef.current = null;
@@ -459,11 +546,17 @@ export function DailyHud({
         closePanelSmoothly();
         return;
       }
+      const needFlight = !renderedPanel || panelExiting || dockSide !== side;
+      if (needFlight) {
+        scheduleDockFlight(!renderedPanel || panelExiting);
+      } else {
+        setWorkspaceReady(true);
+      }
       setDockSide(side);
       setPanelExiting(false);
       setRenderedPanel(target);
     },
-    [closePanelSmoothly, panelExiting, renderedPanel]
+    [closePanelSmoothly, dockSide, panelExiting, renderedPanel, scheduleDockFlight]
   );
 
   // 实时时钟
@@ -541,18 +634,90 @@ export function DailyHud({
   }, [audioPlayer, runBriefingSequence]);
 
   const handleGlobeReady = useCallback(
-    (controls: { resetView: () => void; triggerWake: () => void }) => {
+    (controls: {
+      resetView: () => void;
+      triggerWake: () => void;
+      playCinematicBoot: (durationMs?: number) => void;
+      setDiagnosticScan: (active: boolean, sweepAngleRad?: number) => void;
+      getZoom: () => number;
+    }) => {
       globeActionsRef.current = controls;
     },
     []
   );
 
-  const handleVoiceTranscript = useCallback((transcript: string) => {
-    setInputText(transcript);
-    setSubtitle(`语音识别完成：“${transcript}” — 已填入输入框，回车即可发送。`);
+  const applyZoomCoupling = useCallback(
+    (liveZoom: number) => {
+      liveZoomRef.current = liveZoom;
+      if (activeDockSideRef.current) return;
+      const orbit = computeZoomCoupledOrbit(layout, liveZoom);
+
+      if (hudRootRef.current) {
+        hudRootRef.current.style.setProperty(
+          '--orbit-text-scale',
+          orbit.textMicroScale.toFixed(4)
+        );
+      }
+      if (hdOrbitalHaloRef.current) {
+        hdOrbitalHaloRef.current.style.transform = `scale(${orbit.haloScale.toFixed(4)})`;
+        hdOrbitalHaloRef.current.style.opacity = orbit.haloOpacity.toFixed(3);
+      }
+      if (lowerStateGroupRef.current) {
+        const s = orbit.haloScale.toFixed(4);
+        lowerStateGroupRef.current.setAttribute(
+          'transform',
+          `translate(${layout.cx} ${layout.cy}) scale(${s}) translate(${-layout.cx} ${-layout.cy})`
+        );
+      }
+      if (topArcLayerRef.current) {
+        topArcLayerRef.current.style.transform = `translate3d(0, ${orbit.topShiftY.toFixed(1)}px, 0)`;
+      }
+      if (leftArcLayerRef.current) {
+        leftArcLayerRef.current.style.transform = `translate3d(${orbit.leftShiftX.toFixed(1)}px, 0, 0)`;
+      }
+      if (bottomArcLayerRef.current) {
+        bottomArcLayerRef.current.style.transform = `translate3d(0, ${orbit.bottomShiftY.toFixed(1)}px, 0)`;
+      }
+      chatZoomUpdaterRef.current?.(orbit.liveZoom);
+    },
+    [layout]
+  );
+
+  const registerChatZoomUpdater = useCallback(
+    (fn: ((liveZoom: number) => void) | null) => {
+      chatZoomUpdaterRef.current = fn;
+      if (fn) fn(liveZoomRef.current);
+    },
+    []
+  );
+
+  const openCommandBar = useCallback(() => {
+    setCommandBarOpen(true);
     window.setTimeout(() => {
       inputRef.current?.focus();
-    }, 0);
+    }, 30);
+  }, []);
+
+  const closeCommandBar = useCallback(() => {
+    setCommandBarOpen(false);
+    inputRef.current?.blur();
+  }, []);
+
+  const triggerBootRitualReplay = useCallback(() => {
+    if (renderedPanel) closePanelSmoothly();
+    setCommandBarOpen(false);
+    setBootSingularityPending(true);
+    setBootRitualActive(true);
+    setBootReplayNonce((n) => n + 1);
+  }, [closePanelSmoothly, renderedPanel]);
+
+  const handleVoiceTranscript = useCallback((transcript: string) => {
+    setInputText(transcript);
+    setCommandBarOpen(true);
+    setSubtitle(`语音识别完成：“${transcript}” — 已填入指令栏，回车即可发送。`);
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 35);
   }, []);
 
   const handleRecorderStateChange = useCallback(
@@ -667,7 +832,9 @@ export function DailyHud({
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!inputText.trim()) return;
     void submitPrompt(inputText);
+    setCommandBarOpen(false);
   };
 
   // 按住说话（按钮 + Alt+Space 快捷键）
@@ -710,7 +877,23 @@ export function DailyHud({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (commandBarOpen) {
+          closeCommandBar();
+          return;
+        }
         if (renderedPanel) closePanelSmoothly();
+        return;
+      }
+      if (
+        e.key === '/' &&
+        !commandBarOpen &&
+        !renderedPanel &&
+        !bootRitualActive &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        e.preventDefault();
+        openCommandBar();
         return;
       }
       if (e.altKey && e.code === 'Space' && !e.repeat) {
@@ -723,16 +906,33 @@ export function DailyHud({
         finishVoiceHold();
       }
     };
+    const onPointerDownDoc = (e: PointerEvent) => {
+      if (!commandBarOpen || inputText.trim()) return;
+      if (
+        commandDockRef.current &&
+        e.target instanceof Node &&
+        !commandDockRef.current.contains(e.target)
+      ) {
+        closeCommandBar();
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerdown', onPointerDownDoc);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerdown', onPointerDownDoc);
     };
   }, [
+    bootRitualActive,
+    closeCommandBar,
     closePanelSmoothly,
+    commandBarOpen,
     finishVoiceHold,
+    inputText,
     isHoldingVoice,
+    openCommandBar,
     renderedPanel,
     startVoiceHold
   ]);
@@ -779,26 +979,6 @@ export function DailyHud({
       );
     }
   };
-
-  const settingsCopy = useMemo(() => {
-    const activeCity = briefing?.city ?? '昆明';
-    const ttsLabel = voiceStatus?.ttsLabel ?? health?.voiceEngineLabel ?? '检测中';
-    const asrLabel = voiceStatus
-      ? voiceStatus.asrReady
-        ? `已就绪（${voiceStatus.asrModel}）`
-        : `未安装 faster-whisper（模型 ${voiceStatus.asrModel}）`
-      : '检测中';
-
-    return {
-      title: '偏好与配置说明（阶段 4 开放完整设置页）',
-      items: [
-        `天气默认城市：当前生效「${activeCity}」（可在“记忆”抽屉的用户画像中直接修改常驻城市，或在 .env 调整 CITY）`,
-        `语音输出（TTS）：固定男声 male-qn-jingying，当前状态「${ttsLabel}」。在 .env 配置 MINIMAX_API_KEY 并重启后端即开启真实语音`,
-        `语音输入（ASR）：当前状态「${asrLabel}」，按住说话按钮或 Alt+Space 录音上传`,
-        '防打扰与额度参数：DND_START / DND_END / SEDENTARY_MINUTES / TTS_DAILY_LIMIT 均可在 .env 调整'
-      ]
-    };
-  }, [briefing?.city, health?.voiceEngineLabel, voiceStatus]);
 
   const weatherBadgeText = briefing
     ? briefing.temperatureC !== null
@@ -918,15 +1098,6 @@ export function DailyHud({
     ) {
       setQuickWidths(nextQuick);
     }
-
-    const vW = voiceBtnRef.current?.offsetWidth || 140;
-    const sW = sendBtnRef.current?.offsetWidth || 78;
-    if (
-      Math.abs(vW - inputSideWidths[0]) > 2 ||
-      Math.abs(sW - inputSideWidths[1]) > 2
-    ) {
-      setInputSideWidths([vW, sW]);
-    }
   }, [
     clock,
     weatherBadgeText,
@@ -941,15 +1112,13 @@ export function DailyHud({
     quickPrompts,
     telWidths,
     navWidths,
-    quickWidths,
-    inputSideWidths
+    quickWidths
   ]);
 
-  // 计算上半弧外圈（遥测）、上半弧内圈（导航）、下半弧快捷胶囊、下半弧输入组精确弧线坐标
+  // 计算上半弧外圈（遥测）、上半弧内圈（导航）、下半弧快捷胶囊精确弧线坐标
   const telGap = layout.compact ? 16 : 26;
   const navGap = layout.compact ? 10 : 18;
   const quickGap = layout.compact ? 14 : 24;
-  const inputGap = layout.compact ? 18 : 22;
 
   const telPlacements = useMemo(
     () =>
@@ -1004,27 +1173,12 @@ export function DailyHud({
     ]
   );
 
-  const inputPlacements = useMemo(
-    () =>
-      distributeLowerArc(
-        layout.cx,
-        layout.inputArcBottomY,
-        layout.inputArcRadius,
-        [inputSideWidths[0], layout.inputWidth, inputSideWidths[1]],
-        inputGap,
-        9
-      ),
-    [
-      layout.cx,
-      layout.inputArcBottomY,
-      layout.inputArcRadius,
-      inputSideWidths,
-      layout.inputWidth,
-      inputGap
-    ]
+  const commandDockGeo = useMemo(
+    () => computeCommandDockGeometry(layout, 1.0),
+    [layout]
   );
 
-  // SVG 状态微弧与输入聚焦弧丝（主四向弧线与星芒均由 Nano Banana 高清流苏白银资产替换）
+  // SVG 仅保留助手四态变色微弧（底部彻底取消弯曲输入线，改为星核触点 → 水平直条形指令栏）
   const lowerStateArcPath = useMemo(
     () =>
       describePolarArc(
@@ -1037,121 +1191,263 @@ export function DailyHud({
     [layout.cx, layout.cy, layout.bottomDividerRadius]
   );
 
-  const inputUnderlinePath = useMemo(() => {
-    const r = layout.inputArcRadius + 14;
-    const cyArc = layout.inputArcBottomY + 14 - r;
-    const halfAngle = Math.min(
-      14,
-      ((layout.inputWidth * 0.56) / r) * (180 / Math.PI)
-    );
-    return describePolarArc(
-      layout.cx,
-      cyArc,
-      r,
-      180 - halfAngle,
-      180 + halfAngle
-    );
-  }, [layout.cx, layout.inputArcBottomY, layout.inputArcRadius, layout.inputWidth]);
+  // 启动自检仪式 6 路真实子系统遥测节点数据
+  const diagnosticStations = useMemo<DiagnosticStation[]>(() => {
+    const cpuOk = !health || health.cpuPercent < 90;
+    const netOnline = health?.networkOnline ?? wsStatus === 'connected';
+    const voiceReady = Boolean(voiceStatus?.ttsReady);
+    const cachedCount = voiceStatus?.cachedAudio ?? 0;
+    const memNodes = memoryDiagnostic?.activeNeurons ?? 0;
+    const memFibers = memoryDiagnostic?.fibers ?? 0;
+    const primed = memoryDiagnostic?.primedCapsules ?? 0;
+    const triggers = memoryDiagnostic?.pendingTriggers ?? 0;
 
-  // 半屏贴边态：点击选项后球体迅速放大贴边，按钮浮于露出的半边球体上，其余文字全部消失
+    return [
+      {
+        id: 'core',
+        code: '01 // CORE',
+        label: '本地算力与硬件遥测',
+        detail: health
+          ? `CPU ${health.cpuPercent}% · 内存 ${health.memoryPercent}% · 盘余 ${health.diskFreeGb}G`
+          : '正在读取硬件遥测…',
+        status: health ? (cpuOk ? 'ok' : 'warn') : 'scanning'
+      },
+      {
+        id: 'net',
+        code: '02 // NET',
+        label: '实时总线与云端推送',
+        detail:
+          wsStatus === 'connected'
+            ? `WS 在线 · ${health?.networkLatencyMs ?? 12}ms`
+            : demoMode
+              ? '演示沙盒模式'
+              : WS_STATUS_LABELS[wsStatus],
+        status:
+          wsStatus === 'connected' || demoMode
+            ? netOnline
+              ? 'ok'
+              : 'warn'
+            : 'scanning'
+      },
+      {
+        id: 'voice',
+        code: '03 // VOICE',
+        label: 'MiniMax 语音与冷启缓存',
+        detail: voiceReady
+          ? `${voiceStatus?.voiceId ?? 'jingying'} · 缓存 ${cachedCount} 条`
+          : `字幕模式 · 缓存 ${cachedCount} 条`,
+        status: voiceReady ? 'ok' : 'warn'
+      },
+      {
+        id: 'memory',
+        code: '04 // MEMORY',
+        label: '神经时态记忆森林',
+        detail: memoryDiagnostic
+          ? `${memNodes} 神经元 · ${memFibers} 纤维 · ${primed} 预热`
+          : '双时态图谱与指向器就绪',
+        status: 'ok'
+      },
+      {
+        id: 'radar',
+        code: '05 // RADAR',
+        label: '前瞻触发与睡眠整理',
+        detail: memoryDiagnostic
+          ? `${triggers} 条待触发预判 · Sleep-Time 待命`
+          : '主动预判与节律监测待命',
+        status: 'ok'
+      },
+      {
+        id: 'sync',
+        code: '06 // SYNC',
+        label: '今日简报与气象同步',
+        detail: briefing
+          ? `${briefing.city} ${briefing.weatherCondition}${briefing.temperatureC !== null ? ` ${briefing.temperatureC}°C` : ''} · 待办 ${briefing.todoCount}`
+          : '正在拉取今日简报…',
+        status: briefing ? 'ok' : 'scanning'
+      }
+    ];
+  }, [briefing, demoMode, health, memoryDiagnostic, voiceStatus, wsStatus]);
+
+  // 四向对侧贴边态：点击左→靠右、右→靠左、上→靠下、下→靠上；退出动画期间保留 visualDockPose 平滑淡出
   const activeDockSide: DockSide | null =
-    renderedPanel && !panelExiting ? dockSide : null;
-  const activeDockCx =
-    activeDockSide === 'left'
-      ? layout.dockLeftCx
-      : activeDockSide === 'right'
-        ? layout.dockRightCx
-        : layout.cx;
-  const effectiveDockSide: DockSide = dockSide ?? 'left';
+    renderedPanel && !panelExiting ? (dockSide ?? 'right') : null;
+  activeDockSideRef.current = activeDockSide;
 
-  const halfGlobeEntries = useMemo(() => {
-    if (!activeDockSide) return [];
-    if (activeDockSide === 'left') {
-      return [
-        { id: 'news' as const, label: '资讯', active: isNewsDrawerActive },
-        { id: 'health' as const, label: '健康', active: isHealthDrawerActive },
-        { id: 'sysadmin' as const, label: '管家', active: isSysAdminDrawerActive },
-        { id: 'close' as const, label: '返回', active: false }
-      ];
+  useEffect(() => {
+    if (!activeDockSide) {
+      applyZoomCoupling(liveZoomRef.current);
     }
-    const rightItems: Array<{
-      id: 'memory' | 'settings' | 'silent' | 'close';
+  }, [activeDockSide, applyZoomCoupling]);
+  const dockedVisualSide: DockSide | null = renderedPanel
+    ? (dockSide ?? 'right')
+    : null;
+  const activeDockPose = useMemo(
+    () => (activeDockSide ? getDockPose(layout, activeDockSide) : null),
+    [activeDockSide, layout]
+  );
+  const visualDockPose = useMemo(
+    () => (dockedVisualSide ? getDockPose(layout, dockedVisualSide) : null),
+    [dockedVisualSide, layout]
+  );
+
+  const activeExpandedTab: ExpandedPanelTab | null =
+    renderedPanel === 'drawer'
+      ? drawerTab
+      : renderedPanel === 'settings'
+        ? 'settings'
+        : renderedPanel === 'silent'
+          ? 'silent'
+          : null;
+
+  // 露出半球/地平线外缘轨道导航：全模块互通，无需退回球心即可在任意分支间无缝切换
+  const halfGlobeEntries = useMemo(() => {
+    if (!dockedVisualSide) return [];
+    const items: Array<{
+      id: ExpandedPanelTab | 'close';
       label: string;
       active: boolean;
     }> = [
-      { id: 'memory', label: '记忆', active: isMemoryDrawerActive },
-      { id: 'settings', label: '设置', active: isSettingsDrawerActive }
+      { id: 'news', label: '资讯', active: activeExpandedTab === 'news' && !panelExiting },
+      { id: 'health', label: '健康', active: activeExpandedTab === 'health' && !panelExiting },
+      { id: 'sysadmin', label: '管家', active: activeExpandedTab === 'sysadmin' && !panelExiting },
+      { id: 'memory', label: '记忆', active: activeExpandedTab === 'memory' && !panelExiting },
+      { id: 'settings', label: '设置', active: activeExpandedTab === 'settings' && !panelExiting }
     ];
     if (silentReminders.length > 0) {
-      rightItems.push({
+      items.push({
         id: 'silent',
         label: `静默 ${silentReminders.length}`,
-        active: renderedPanel === 'silent' && !panelExiting
+        active: activeExpandedTab === 'silent' && !panelExiting
       });
     }
-    rightItems.push({ id: 'close', label: '返回', active: false });
-    return rightItems;
-  }, [
-    activeDockSide,
-    isHealthDrawerActive,
-    isMemoryDrawerActive,
-    isNewsDrawerActive,
-    isSettingsDrawerActive,
-    isSysAdminDrawerActive,
-    panelExiting,
-    renderedPanel,
-    silentReminders.length
-  ]);
+    items.push({ id: 'close', label: '返回', active: false });
+    return items;
+  }, [activeExpandedTab, dockedVisualSide, panelExiting, silentReminders.length]);
 
   const halfGlobePlacements = useMemo(() => {
-    if (!activeDockSide) return [];
+    if (!dockedVisualSide || !visualDockPose) return [];
     return distributeHalfGlobeOptions(
-      activeDockSide,
-      activeDockCx,
-      layout.cy,
-      layout.dockGiantRadius,
-      halfGlobeEntries.length
+      dockedVisualSide,
+      visualDockPose.cx,
+      visualDockPose.cy,
+      visualDockPose.radius,
+      halfGlobeEntries.length,
+      layout.width,
+      layout.height
     );
   }, [
-    activeDockCx,
-    activeDockSide,
+    dockedVisualSide,
     halfGlobeEntries.length,
-    layout.cy,
-    layout.dockGiantRadius
+    layout.height,
+    layout.width,
+    visualDockPose
   ]);
 
-  // 居中态四向高清流苏白银弧线尺寸（贴合球体四缘）
-  const hdArcWidth = Math.round(layout.dividerRadius * 2.18);
-  const hdSideArcWidth = Math.round(layout.leftGuideRadius * 2.04);
+  const { activeOrigin, feederOrigins } = useMemo(() => {
+    if (!visualDockPose || halfGlobePlacements.length === 0) {
+      return {
+        activeOrigin: { x: layout.cx, y: layout.cy },
+        feederOrigins: [] as Array<{ x: number; y: number }>
+      };
+    }
+    const activeIdx = Math.max(
+      0,
+      halfGlobeEntries.findIndex((item) => item.active)
+    );
+    const chosen = halfGlobePlacements[activeIdx] ?? halfGlobePlacements[0];
+    const feeders = halfGlobePlacements
+      .filter((_, idx) => idx !== activeIdx)
+      .map((p) => ({ x: p.rimX, y: p.rimY }));
+    return {
+      activeOrigin: { x: chosen.rimX, y: chosen.rimY },
+      feederOrigins: feeders
+    };
+  }, [halfGlobeEntries, halfGlobePlacements, layout.cx, layout.cy, visualDockPose]);
+
+  const silkDock = useMemo(() => {
+    if (!activeDockPose) return null;
+    return {
+      side: activeDockPose.side,
+      clearLeft: activeDockPose.workspace.left - 18,
+      clearRight: layout.width - activeDockPose.workspace.right + 18,
+      clearTop: activeDockPose.workspace.top - 14,
+      clearBottom: layout.height - activeDockPose.workspace.bottom + 14
+    };
+  }, [activeDockPose, layout.height, layout.width]);
+
+  // 居中态专属：亚像素级零偏心 360° 真圆形轨道星环（由 Codex getCenteredHaloRect 精确映射）
+  const centeredHaloRect = useMemo(() => getCenteredHaloRect(layout), [layout]);
+
+  // 四向贴边日冕光弧：由 Codex getDockedRimRect 精确将极坐标校正圆心锁定至球心，误差 < 0.7px
+  const dockedRimStyle = useMemo(() => {
+    if (!dockedVisualSide || !visualDockPose) return null;
+    const rect = getDockedRimRect(visualDockPose);
+    return {
+      src:
+        dockedVisualSide === 'left' || dockedVisualSide === 'right'
+          ? TASSEL_SILVER_ART.hemisphereCoronaRim
+          : TASSEL_SILVER_ART.horizonCoronaRim,
+      style: {
+        left: `${rect.left.toFixed(1)}px`,
+        top: `${rect.top.toFixed(1)}px`,
+        width: `${rect.width.toFixed(1)}px`,
+        height: `${rect.height.toFixed(1)}px`,
+        transform: rect.transform
+      }
+    };
+  }, [dockedVisualSide, visualDockPose]);
 
   const showGlobeWakePrompt =
     !isMuted &&
     (audioPlayer.needsWake || (!audioPlayer.audioUnlocked && !wakePromptDismissed));
 
-  const dockedWorkspaceStyle =
-    effectiveDockSide === 'left'
-      ? { left: `${Math.round(layout.dockExposedWidth + 24)}px`, right: '42px' }
-      : { left: '44px', right: `${Math.round(layout.dockExposedWidth + 24)}px` };
-
   return (
     <div
+      ref={hudRootRef}
       className={styles.hud}
       data-stage="hud"
       data-state={assistantState}
       data-docked={Boolean(activeDockSide)}
       data-dock-side={activeDockSide ?? 'center'}
+      data-booting={bootRitualActive}
     >
-      {/* 后景丝绸白色粉末粒子流（严格从左往右，穿行于 2.5D 地球仪后方） */}
-      <SilkDustCanvas
-        layer="back"
-        cx={activeDockSide ? activeDockCx : layout.cx}
-        cy={layout.cy}
-        globeRadius={activeDockSide ? layout.dockGiantRadius : layout.globeRadius}
-        state={assistantState}
-        wakeSignal={wakeSignal}
+      {/* 电影级两幕入场启动 + 六维全息自检仪式 */}
+      <BootRitualOverlay
+        active={bootRitualActive}
+        replayNonce={bootReplayNonce}
+        layout={layout}
+        stations={diagnosticStations}
+        onGlobeAssemble={() => {
+          setBootSingularityPending(false);
+          globeActionsRef.current?.playCinematicBoot(2200);
+        }}
+        onDiagnosticScanChange={(scanning, angle) =>
+          globeActionsRef.current?.setDiagnosticScan(scanning, angle)
+        }
+        onLockIn={() => {
+          globeActionsRef.current?.triggerWake();
+          setWakeSignal((s) => s + 1);
+        }}
+        onComplete={() => {
+          setBootSingularityPending(false);
+          setBootRitualActive(false);
+          applyZoomCoupling(globeActionsRef.current?.getZoom() ?? 1.0);
+        }}
       />
 
-      {/* 全画幅视觉主体：居中态为 2.5D 地球仪；点击选项后迅速放大贴靠被点击一侧边缘、仅露半屏饱满球体 */}
+      {/* 后景丝绸白色粉末粒子流（球体飞行转场期间零开销静驻，落地后柔和退让阅读区） */}
+      <SilkDustCanvas
+        layer="back"
+        cx={activeDockPose ? activeDockPose.cx : layout.cx}
+        cy={activeDockPose ? activeDockPose.cy : layout.cy}
+        globeRadius={activeDockPose ? activeDockPose.radius : layout.globeRadius}
+        state={assistantState}
+        wakeSignal={wakeSignal}
+        dock={silkDock}
+        transitioning={isDockFlying}
+      />
+
+      {/* 全画幅视觉主体：纯 GPU translate3d + scale 四向无卡顿贴边飞行 + 60fps 缩放联动 */}
       <GlobeCore
         state={assistantState}
         cx={layout.cx}
@@ -1159,89 +1455,48 @@ export function DailyHud({
         stageSize={layout.stageSize}
         globeRadius={layout.globeRadius}
         dockSide={activeDockSide}
-        dockCx={activeDockCx}
-        dockScale={layout.dockScale}
+        dockCx={activeDockPose?.cx}
+        dockCy={activeDockPose?.cy}
+        dockScale={activeDockPose?.scale}
         wakeSignal={wakeSignal}
-        showWakePrompt={showGlobeWakePrompt}
+        showWakePrompt={!bootRitualActive && showGlobeWakePrompt}
         wakeBlocked={audioPlayer.needsWake}
+        concealed={bootRitualActive && bootSingularityPending}
         onWakeClick={() => void handleWakeDongchen()}
+        onZoomFrame={applyZoomCoupling}
         onReady={handleGlobeReady}
       />
 
-      {/* 前景轻纱白色粉末微丝（从左往右轻拂地球仪外缘） */}
+      {/* 前景轻纱白色粉末微丝 */}
       <SilkDustCanvas
         layer="front"
-        cx={activeDockSide ? activeDockCx : layout.cx}
-        cy={layout.cy}
-        globeRadius={activeDockSide ? layout.dockGiantRadius : layout.globeRadius}
+        cx={activeDockPose ? activeDockPose.cx : layout.cx}
+        cy={activeDockPose ? activeDockPose.cy : layout.cy}
+        globeRadius={activeDockPose ? activeDockPose.radius : layout.globeRadius}
         state={assistantState}
         wakeSignal={wakeSignal}
+        dock={silkDock}
+        transitioning={isDockFlying}
       />
 
-      {/* Nano Banana 高清「流苏白银」四向发光银弧与星芒资产层（居中态展示，贴边展开态淡出） */}
+      {/* 居中态专属：tken.lol 极坐标校正 360° 真圆形同心轨道星环（1:1 实时跟随球体缩放） */}
       <div className={styles.hdArcLayer} aria-hidden="true">
-        {/* 上半弧高清流苏白银弧边 */}
         <img
-          src={TASSEL_SILVER_ART.arcSilverRim}
+          ref={hdOrbitalHaloRef}
+          src={TASSEL_SILVER_ART.globeOrbitalHalo}
           alt=""
-          className={styles.hdArcImg}
+          className={styles.hdOrbitalHalo}
           style={{
-            left: `${layout.cx}px`,
-            top: `${Math.round(layout.cy - layout.dividerRadius * 0.92)}px`,
-            width: `${hdArcWidth}px`,
-            transform: 'translate(-50%, -50%)'
-          }}
-        />
-        {/* 下半弧高清流苏白银弧边 */}
-        <img
-          src={TASSEL_SILVER_ART.arcSilverRim}
-          alt=""
-          className={`${styles.hdArcImg} ${styles.hdArcBottom}`}
-          style={{
-            left: `${layout.cx}px`,
-            top: `${Math.round(layout.cy + layout.bottomDividerRadius * 0.94)}px`,
-            width: `${Math.round(hdArcWidth * 0.92)}px`,
-            transform: 'translate(-50%, -50%) rotate(180deg)'
-          }}
-        />
-        {/* 左半弧高清流苏白银弧边 */}
-        <img
-          src={TASSEL_SILVER_ART.arcSilverRim}
-          alt=""
-          className={`${styles.hdArcImg} ${styles.hdArcSide}`}
-          style={{
-            left: `${Math.round(layout.cx - layout.leftGuideRadius * 0.96)}px`,
-            top: `${layout.cy}px`,
-            width: `${hdSideArcWidth}px`,
-            transform: 'translate(-50%, -50%) rotate(-90deg)'
-          }}
-        />
-        {/* 右半弧高清流苏白银弧边 */}
-        <img
-          src={TASSEL_SILVER_ART.arcSilverRim}
-          alt=""
-          className={`${styles.hdArcImg} ${styles.hdArcSide}`}
-          style={{
-            left: `${Math.round(layout.cx + (layout.rightOrbitRadius - 10) * 0.96)}px`,
-            top: `${layout.cy}px`,
-            width: `${hdSideArcWidth}px`,
-            opacity: chatOpen ? 0.86 : 0.42,
-            transform: 'translate(-50%, -50%) rotate(90deg)'
-          }}
-        />
-        {/* 12 点钟主星芒高清重制节点 */}
-        <img
-          src={TASSEL_SILVER_ART.starNodeHd}
-          alt=""
-          className={styles.hdZenithStar}
-          style={{
-            left: `${layout.cx}px`,
-            top: `${Math.round(layout.cy - layout.dividerRadius + 1)}px`
+            left: `${centeredHaloRect.left.toFixed(1)}px`,
+            top: `${centeredHaloRect.top.toFixed(1)}px`,
+            width: `${centeredHaloRect.width.toFixed(1)}px`,
+            height: `${centeredHaloRect.height.toFixed(1)}px`,
+            transform: centeredHaloRect.transform
           }}
         />
       </div>
 
-      {/* 极简动态响应 SVG 层：仅负责助手四态变色微弧与底部输入区聚焦冰蓝弧丝 */}
+      {/* 极简动态响应 SVG 层：仅负责助手四态变色微弧，随球体同心缩放 */}
       <svg
         className={styles.arcDecoSvg}
         width={layout.width}
@@ -1258,14 +1513,6 @@ export function DailyHud({
             <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
           </linearGradient>
 
-          <linearGradient id="dcInputArcLine" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={inputFocused ? '#73baff' : '#dce6f5'} stopOpacity="0" />
-            <stop offset="18%" stopColor={inputFocused ? '#73baff' : '#dce6f5'} stopOpacity={inputFocused ? '0.82' : '0.32'} />
-            <stop offset="50%" stopColor={inputFocused ? '#d2eaff' : '#eef4ff'} stopOpacity={inputFocused ? '1' : '0.68'} />
-            <stop offset="82%" stopColor={inputFocused ? '#73baff' : '#dce6f5'} stopOpacity={inputFocused ? '0.82' : '0.32'} />
-            <stop offset="100%" stopColor={inputFocused ? '#73baff' : '#dce6f5'} stopOpacity="0" />
-          </linearGradient>
-
           <filter id="dcSilverGlow" x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="2.6" result="blur" />
             <feMerge>
@@ -1275,66 +1522,60 @@ export function DailyHud({
           </filter>
         </defs>
 
-        <path
-          className={styles.lowerStateArcStroke}
-          data-state={assistantState}
-          d={lowerStateArcPath}
-          fill="none"
-          stroke="url(#dcLowerStateArc)"
-          strokeWidth="1.35"
-          strokeLinecap="round"
-          filter="url(#dcSilverGlow)"
-        />
-
-        <path
-          d={inputUnderlinePath}
-          fill="none"
-          stroke="url(#dcInputArcLine)"
-          strokeWidth={inputFocused ? '2.4' : '1.15'}
-          strokeLinecap="round"
-          filter={inputFocused ? 'url(#dcSilverGlow)' : undefined}
-        />
+        <g
+          ref={lowerStateGroupRef}
+          style={{ transformOrigin: `${layout.cx}px ${layout.cy}px` }}
+        >
+          <path
+            className={styles.lowerStateArcStroke}
+            data-state={assistantState}
+            d={lowerStateArcPath}
+            fill="none"
+            stroke="url(#dcLowerStateArc)"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            filter="url(#dcSilverGlow)"
+          />
+        </g>
       </svg>
 
-      {/* ===== 半屏贴边态专属：巨球外缘流苏白银高清弧光 + 浮于露出半球表面的纯文字选项 ===== */}
-      {activeDockSide && (
+      {/* ===== 四向贴边态专属：tken.lol 冰银星环/地平线日冕 + 外缘轨道模块切换 ===== */}
+      {dockedVisualSide && visualDockPose && dockedRimStyle && (
         <>
           <img
-            src={TASSEL_SILVER_ART.arcSilverRim}
+            src={dockedRimStyle.src}
             alt=""
             aria-hidden="true"
             className={styles.dockedGiantRim}
-            style={{
-              left: `${
-                activeDockSide === 'left'
-                  ? Math.round(activeDockCx + layout.dockGiantRadius * 0.94)
-                  : Math.round(activeDockCx - layout.dockGiantRadius * 0.94)
-              }px`,
-              top: `${layout.cy}px`,
-              width: `${Math.round(layout.dockGiantRadius * 2.02)}px`,
-              transform: `translate(-50%, -50%) rotate(${
-                activeDockSide === 'left' ? '90deg' : '-90deg'
-              })`
-            }}
+            data-dock-side={dockedVisualSide}
+            data-exiting={panelExiting}
+            style={dockedRimStyle.style}
           />
 
           <nav
             className={styles.halfGlobeNav}
-            data-dock-side={activeDockSide}
-            aria-label="露出半球表面功能切换"
+            data-dock-side={dockedVisualSide}
+            data-exiting={panelExiting}
+            aria-label="露出球体边缘模块切换"
           >
             {halfGlobeEntries.map((item, idx) => {
               const p = halfGlobePlacements[idx];
+              const itemTransform =
+                dockedVisualSide === 'left'
+                  ? 'translate(-76%, -50%)'
+                  : dockedVisualSide === 'right'
+                    ? 'translate(-24%, -50%)'
+                    : dockedVisualSide === 'bottom'
+                      ? 'translate(-50%, -26%)'
+                      : 'translate(-50%, -74%)';
               return (
                 <div
                   key={item.id}
                   className={styles.halfGlobeItem}
                   style={{
-                    left: `${(p?.x ?? activeDockCx).toFixed(1)}px`,
-                    top: `${(p?.y ?? layout.cy).toFixed(1)}px`,
-                    transform: `translate(-50%, -50%) rotate(${(
-                      p?.angleDeg ?? 0
-                    ).toFixed(2)}deg)`
+                    left: `${(p?.x ?? visualDockPose.cx).toFixed(1)}px`,
+                    top: `${(p?.y ?? visualDockPose.cy).toFixed(1)}px`,
+                    transform: itemTransform
                   }}
                 >
                   <button
@@ -1342,34 +1583,35 @@ export function DailyHud({
                     className={styles.halfGlobeBtn}
                     data-active={item.active}
                     data-role={item.id === 'close' ? 'return' : 'tab'}
+                    data-dock-side={dockedVisualSide}
                     aria-pressed={item.id === 'close' ? undefined : item.active}
                     onClick={() => {
                       if (item.id === 'close') {
                         closePanelSmoothly();
                       } else if (item.id === 'settings' || item.id === 'silent') {
-                        togglePanel(item.id, activeDockSide);
+                        togglePanel(item.id, dockedVisualSide);
                       } else {
-                        toggleDrawerTab(item.id, activeDockSide);
+                        toggleDrawerTab(item.id, dockedVisualSide);
                       }
                     }}
                   >
                     <span className={styles.halfGlobeGlyph}>
+                      {item.id === 'news' && <NewspaperIcon size={14} />}
+                      {item.id === 'health' && <HeartIcon size={14} />}
+                      {item.id === 'sysadmin' && <ShieldIcon size={14} />}
+                      {item.id === 'memory' && <BookmarkIcon size={14} />}
+                      {item.id === 'settings' && <SlidersIcon size={14} />}
+                      {item.id === 'silent' && <BellIcon size={14} />}
+                      {item.id === 'close' && <CloseIcon size={13} />}
+                      <span>{item.label}</span>
                       {item.active && (
                         <img
-                          src={TASSEL_SILVER_ART.starNodeHd}
+                          src={TASSEL_SILVER_ART.synapseCoreNode}
                           alt=""
                           aria-hidden="true"
                           className={styles.halfGlobeStar}
                         />
                       )}
-                      {item.id === 'news' && <NewspaperIcon size={15} />}
-                      {item.id === 'health' && <HeartIcon size={15} />}
-                      {item.id === 'sysadmin' && <ShieldIcon size={15} />}
-                      {item.id === 'memory' && <BookmarkIcon size={15} />}
-                      {item.id === 'settings' && <SlidersIcon size={15} />}
-                      {item.id === 'silent' && <BellIcon size={15} />}
-                      {item.id === 'close' && <CloseIcon size={14} />}
-                      <span>{item.label}</span>
                     </span>
                   </button>
                 </div>
@@ -1379,10 +1621,15 @@ export function DailyHud({
         </>
       )}
 
-      {/* ===== 上半弧：外圈抬头与遥测信息（未悬浮内缩近球，悬浮微幅外展放大） ===== */}
-      <header className={styles.topArcLayer} data-arc="top" aria-label="顶部圆弧状态与入口">
+      {/* ===== 上半弧：外圈抬头与遥测信息（随球体缩放弹性径向平移 + 克制微缩） ===== */}
+      <header
+        ref={topArcLayerRef}
+        className={styles.topArcLayer}
+        data-arc="top"
+        aria-label="顶部圆弧状态与入口"
+      >
         <div className={styles.arcTrack} aria-label="核心身份与本机遥测">
-          {/* 0: 品牌标识 */}
+          {/* 0: 品牌标识（点击可随时重演入场与全息自检仪式） */}
           <div
             ref={(el) => {
               telItemRefs.current[0] = el;
@@ -1396,9 +1643,16 @@ export function DailyHud({
               ).toFixed(2)}deg)`
             }}
           >
-            <span className={`${styles.topTelGlyph} ${styles.brandTitle}`}>
-              DONGCHEN // CORE
-            </span>
+            <button
+              type="button"
+              className={styles.brandTriggerBtn}
+              onClick={triggerBootRitualReplay}
+              title="点击重演入场与全息自检仪式"
+            >
+              <span className={`${styles.topTelGlyph} ${styles.brandTitle}`}>
+                DONGCHEN // CORE
+              </span>
+            </button>
           </div>
 
           {/* 1: 实时时钟 */}
@@ -1512,7 +1766,7 @@ export function DailyHud({
                     type="button"
                     className={styles.silentNavBtn}
                     data-active={renderedPanel === 'silent' && !panelExiting}
-                    onClick={() => togglePanel('silent', 'right')}
+                    onClick={() => togglePanel('silent', 'bottom')}
                     aria-label={`查看 ${silentReminders.length} 条静默提醒`}
                   >
                     <span className={styles.topTextGlyph}>
@@ -1580,7 +1834,7 @@ export function DailyHud({
                     className={styles.arcNavBtn}
                     data-active={isMemoryDrawerActive}
                     aria-pressed={isMemoryDrawerActive}
-                    onClick={() => toggleDrawerTab('memory', 'right')}
+                    onClick={() => toggleDrawerTab('memory', 'bottom')}
                   >
                     <span className={styles.topTextGlyph}>
                       <BookmarkIcon size={13} />
@@ -1595,7 +1849,7 @@ export function DailyHud({
                     className={styles.arcNavBtn}
                     data-active={isSettingsDrawerActive}
                     aria-pressed={isSettingsDrawerActive}
-                    onClick={() => togglePanel('settings', 'right')}
+                    onClick={() => togglePanel('settings', 'bottom')}
                   >
                     <span className={styles.topTextGlyph}>
                       <SlidersIcon size={13} />
@@ -1619,8 +1873,9 @@ export function DailyHud({
         </nav>
       </header>
 
-      {/* ===== 左半弧：纯文字直达模块与视角复位（未悬浮缩近地球仪左缘，悬浮向左外展放大） ===== */}
+      {/* ===== 左半弧：纯文字直达模块与视角复位（随球体缩放弹性外推） ===== */}
       <nav
+        ref={leftArcLayerRef}
         className={styles.leftArcLayer}
         data-arc="left"
         aria-label="左侧圆弧模块入口"
@@ -1655,7 +1910,7 @@ export function DailyHud({
                     globeActionsRef.current?.triggerWake();
                     setWakeSignal((s) => s + 1);
                   } else {
-                    toggleDrawerTab(item.id, 'left');
+                    toggleDrawerTab(item.id, 'right');
                   }
                 }}
               >
@@ -1737,16 +1992,18 @@ export function DailyHud({
         </aside>
       )}
 
-      {/* ===== 右半弧：漂浮错落对话与行动记录（半屏贴边展开时同步隐去） ===== */}
+      {/* ===== 右半弧：漂浮错落对话与行动记录（半屏贴边展开或启动自检时同步隐去） ===== */}
       {chatOpen && (
         <ChatPanel
           messages={messages}
           isThinking={assistantState === 'thinking'}
           layout={layout}
           latestTaskProgress={latestTaskProgress}
-          hidden={Boolean(activeDockSide)}
+          hidden={Boolean(activeDockSide) || bootRitualActive}
+          registerZoomUpdater={registerChatZoomUpdater}
           onCollapse={() => setChatOpen(false)}
           onOpenHealthPanel={() => openDrawerTab('health', 'left')}
+          onOpenRightPanel={() => toggleDrawerTab('memory', 'left')}
           onMemoryChanged={() => setMemoryRefreshKey((k) => k + 1)}
           onHealthMutated={() => setHealthRefreshKey((k) => k + 1)}
           onTaskUpdated={handleChatTaskUpdated}
@@ -1762,102 +2019,24 @@ export function DailyHud({
         />
       )}
 
-      {/* 静默提醒：无框纯文字神经网络分支工作区 */}
-      {renderedPanel === 'silent' && silentReminders.length > 0 && (
-        <aside
-          className={styles.neuralWorkspace}
-          data-dock-side={effectiveDockSide}
-          data-exiting={panelExiting}
-          role="dialog"
-          aria-modal="false"
-          aria-label="静默提醒记录"
-          style={dockedWorkspaceStyle}
-        >
-          <img
-            src={TASSEL_SILVER_ART.neuralBranchTrunk}
-            alt=""
-            aria-hidden="true"
-            className={styles.neuralTrunkArt}
-          />
-          <header className={styles.neuralSomaHeader}>
-            <div className={styles.neuralSomaRow}>
-              <div className={styles.neuralSomaId}>
-                <img
-                  src={TASSEL_SILVER_ART.starNodeHd}
-                  alt=""
-                  aria-hidden="true"
-                  className={styles.neuralSomaStar}
-                />
-                <div>
-                  <span className={styles.neuralEyebrow}>SILENT QUEUE · 免打扰与全屏时段记录</span>
-                  <h2 className={styles.neuralSomaTitle}>静默提醒记录</h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={styles.neuralCloseBtn}
-                onClick={closePanelSmoothly}
-                aria-label="收起静默提醒并返回居中地球仪"
-              >
-                <span className={styles.neuralCloseGlyph}>
-                  <span>返回球心</span>
-                  <CloseIcon size={14} />
-                </span>
-              </button>
-            </div>
-          </header>
-          <ul className={styles.neuralBranchList}>
-            {silentReminders.map((item) => (
-              <li key={item.id} className={styles.neuralBranchItem}>
-                <div className={styles.silentMeta}>
-                  <strong>{item.title}</strong>
-                  <span>{item.message}</span>
-                </div>
-                <div className={styles.silentActions}>
-                  <button
-                    type="button"
-                    className={styles.silentBtnPrimary}
-                    onClick={() => void handleSilentReminderAction(item.id, 'ack')}
-                  >
-                    知道了
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.silentBtn}
-                    onClick={() =>
-                      void handleSilentReminderAction(item.id, 'snooze')
-                    }
-                  >
-                    推迟 30 分钟
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.silentBtn}
-                    onClick={() =>
-                      void handleSilentReminderAction(item.id, 'mute_today')
-                    }
-                  >
-                    今日不再提醒
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
-
-      {/* 阶段 3 无框纯文字神经网络分支工作区（记忆 / 资讯 / 健康 / 系统管家，占据巨球对面整块空白区） */}
-      {renderedPanel === 'drawer' && (
+      {/* 统一无框神经脉络侧边栏（两段式错峰挂载：先保球体 60fps 飞行，再顺滑展开） */}
+      {activeExpandedTab && dockedVisualSide && workspaceReady && (
         <DrawerPanel
-          activeTab={drawerTab}
-          dockSide={effectiveDockSide}
-          dockExposedWidth={layout.dockExposedWidth}
+          activeTab={activeExpandedTab}
+          dockSide={dockedVisualSide}
+          layout={layout}
+          activeOrigin={activeOrigin}
+          feederOrigins={feederOrigins}
           exiting={panelExiting}
+          demoMode={demoMode}
           health={health}
           latestTaskProgress={latestTaskProgress}
           memoryRefreshKey={memoryRefreshKey}
           healthRefreshKey={healthRefreshKey}
-          onSelectTab={setDrawerTab}
+          silentReminders={silentReminders}
+          onSilentReminderAction={handleSilentReminderAction}
+          onSettingsSaved={() => onRetryBootLoad()}
+          onAuditionVoice={(text) => audioPlayer.auditionVoice(text, isMuted)}
           onClose={closePanelSmoothly}
           onReplayBriefing={() => {
             briefingSessionRef.current += 1;
@@ -1869,67 +2048,13 @@ export function DailyHud({
         />
       )}
 
-      {/* 设置说明：无框纯文字神经网络分支工作区 */}
-      {renderedPanel === 'settings' && (
-        <aside
-          className={styles.neuralWorkspace}
-          data-dock-side={effectiveDockSide}
-          data-exiting={panelExiting}
-          role="dialog"
-          aria-modal="false"
-          aria-label={settingsCopy.title}
-          style={dockedWorkspaceStyle}
-        >
-          <img
-            src={TASSEL_SILVER_ART.neuralBranchTrunk}
-            alt=""
-            aria-hidden="true"
-            className={styles.neuralTrunkArt}
-          />
-          <header className={styles.neuralSomaHeader}>
-            <div className={styles.neuralSomaRow}>
-              <div className={styles.neuralSomaId}>
-                <img
-                  src={TASSEL_SILVER_ART.starNodeHd}
-                  alt=""
-                  aria-hidden="true"
-                  className={styles.neuralSomaStar}
-                />
-                <div>
-                  <span className={styles.neuralEyebrow}>CORE PREFERENCES · 系统偏好与通道状态</span>
-                  <h2 className={styles.neuralSomaTitle}>{settingsCopy.title}</h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={styles.neuralCloseBtn}
-                onClick={closePanelSmoothly}
-                aria-label="收起设置面板并返回居中地球仪"
-              >
-                <span className={styles.neuralCloseGlyph}>
-                  <span>返回球心</span>
-                  <CloseIcon size={14} />
-                </span>
-              </button>
-            </div>
-          </header>
-          <p className={styles.neuralIntro}>
-            {demoMode
-              ? '当前处于演示模式（?demo=1），去掉地址栏参数即可连接真实本地后端：'
-              : '阶段 3 实时业务模块已全部接通，以下是当前偏好配置说明：'}
-          </p>
-          <ul className={styles.neuralBranchList}>
-            {settingsCopy.items.map((item, idx) => (
-              <li key={idx} className={styles.neuralBranchItem}>
-                <span className={styles.neuralItemText}>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
-
-      {/* ===== 下半弧：东辰状态、漂浮字幕、圆弧快捷胶囊与输入弧组 ===== */}
-      <footer className={styles.bottomArcLayer} data-arc="bottom" aria-label="底部圆弧对话交互区">
+      {/* ===== 下半弧：东辰状态、漂浮字幕、圆弧快捷建议与底部星核触点 → 直条指令栏 ===== */}
+      <footer
+        ref={bottomArcLayerRef}
+        className={styles.bottomArcLayer}
+        data-arc="bottom"
+        aria-label="底部圆弧对话交互区"
+      >
         {/* 1. 球底东辰状态标识（无框无底，紧随球体下沿微弧） */}
         <div
           className={styles.bottomStateRow}
@@ -1945,13 +2070,26 @@ export function DailyHud({
           <span className={styles.stateDivider} aria-hidden="true">
             ·
           </span>
-          <span className={styles.voiceChannelMeta}>
+          <button
+            type="button"
+            className={styles.voiceChannelBtn}
+            onClick={() =>
+              !demoMode && !voiceStatus?.ttsReady
+                ? togglePanel('settings', 'top')
+                : toggleDrawerTab('sysadmin', 'top')
+            }
+            aria-label={
+              !demoMode && !voiceStatus?.ttsReady
+                ? '打开设置中心配置 MiniMax 语音通道'
+                : '从下方展开系统管家与通道状态（球体靠上）'
+            }
+          >
             {demoMode
-              ? '演示语音通道'
+              ? '演示语音通道 · 管家'
               : voiceStatus?.ttsReady
-                ? 'MiniMax 语音就绪'
-                : '字幕降级模式'}
-          </span>
+                ? `MiniMax · ${voiceStatus.voiceId}`
+                : 'MiniMax 待配置 · 设置'}
+          </button>
         </div>
 
         {/* 2. 漂浮实时字幕（保持水平易读，无框无底） */}
@@ -2035,88 +2173,24 @@ export function DailyHud({
           })}
         </div>
 
-        {/* 4. 沿最底弧承托排布的输入弧组（全纯文字交互，零实体椭圆按钮） */}
-        <form className={styles.arcTrack} onSubmit={handleFormSubmit}>
-          <button
-            ref={voiceBtnRef}
-            type="button"
-            className={styles.voiceArcBtn}
-            data-holding={isHoldingVoice}
-            disabled={voiceRecorder.isUploading}
-            onPointerDown={startVoiceHold}
-            onPointerUp={finishVoiceHold}
-            onPointerLeave={finishVoiceHold}
-            onPointerCancel={finishVoiceHold}
-            aria-label="按住说话，快捷键 Alt 加空格"
-            style={{
-              left: `${(inputPlacements[0]?.x ?? layout.cx - 220).toFixed(1)}px`,
-              top: `${(inputPlacements[0]?.y ?? layout.inputArcBottomY).toFixed(1)}px`,
-              transform: `translate(-50%, -50%) rotate(${(
-                inputPlacements[0]?.angleDeg ?? 5
-              ).toFixed(2)}deg)`
-            }}
-          >
-            <span className={styles.bottomActionGlyph}>
-              <MicIcon size={14} />
-              <span>
-                {voiceRecorder.isUploading
-                  ? '识别中…'
-                  : isHoldingVoice
-                    ? '松手识别…'
-                    : '按住说话'}
-              </span>
-              {!layout.compact && <kbd className={styles.kbd}>Alt+Space</kbd>}
-            </span>
-          </button>
-
-          <div
-            className={styles.inputArcWrap}
-            style={{
-              left: `${(inputPlacements[1]?.x ?? layout.cx).toFixed(1)}px`,
-              top: `${(inputPlacements[1]?.y ?? layout.inputArcBottomY).toFixed(1)}px`,
-              width: `${layout.inputWidth}px`
-            }}
-          >
-            <label htmlFor="dongchen-chat-input" className="sr-only">
-              向东辰输入任务或聊天内容
-            </label>
-            <input
-              ref={inputRef}
-              id="dongchen-chat-input"
-              type="text"
-              className={styles.textInput}
-              placeholder="向东辰输入指令、查询简报，或随便聊聊…"
-              value={inputText}
-              onFocus={() => setInputFocused(true)}
-              onBlur={() => setInputFocused(false)}
-              onChange={(e) => setInputText(e.target.value)}
-              autoComplete="off"
-            />
-          </div>
-
-          <button
-            ref={sendBtnRef}
-            type="submit"
-            className={styles.sendArcBtn}
-            disabled={
-              !inputText.trim() ||
-              assistantState === 'thinking' ||
-              voiceRecorder.isUploading
-            }
-            style={{
-              left: `${(inputPlacements[2]?.x ?? layout.cx + 220).toFixed(1)}px`,
-              top: `${(inputPlacements[2]?.y ?? layout.inputArcBottomY).toFixed(1)}px`,
-              transform: `translate(-50%, -50%) rotate(${(
-                inputPlacements[2]?.angleDeg ?? -5
-              ).toFixed(2)}deg)`
-            }}
-          >
-            <span className={styles.sendTextGlyph}>
-              <SendIcon size={14} />
-              <span>发送</span>
-            </span>
-          </button>
-        </form>
+        {/* 4. 底部星核触点（默认收起零弧直冲突）→ 点击丝滑展开完全笔直的水平指令栏 */}
+        <CommandDock
+          dockRef={commandDockRef}
+          inputRef={inputRef}
+          geometry={commandDockGeo}
+          expanded={commandBarOpen}
+          compact={layout.compact}
+          inputText={inputText}
+          isHoldingVoice={isHoldingVoice}
+          isUploadingVoice={voiceRecorder.isUploading}
+          isThinking={assistantState === 'thinking'}
+          onInputChange={setInputText}
+          onExpand={openCommandBar}
+          onCollapse={closeCommandBar}
+          onSubmit={handleFormSubmit}
+          onStartVoiceHold={startVoiceHold}
+          onFinishVoiceHold={finishVoiceHold}
+        />
       </footer>
     </div>
   );

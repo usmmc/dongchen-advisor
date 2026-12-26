@@ -1,13 +1,12 @@
 /*
- * 半屏空白区 · 无框仅文字神经网络分支工作区
- * - 完全无面板框、无毛玻璃矩形盒子、无描边、无阴影底板
- * - 由 Nano Banana 高清「流苏白银」神经网络主干与星芒节点引领视觉，大标题向下生长出清晰的小标题分支树
+ * 四向贴边空白区 · 真神经脉络无框工作区（上/下/左/右四向全对称）
+ * - 零面板盒、零矩形描边、零毛玻璃方块
+ * - 靠球一侧衔接 Codex 动态多股神经脉络画布 + tken.lol 流苏银纱背景（无昂贵 CSS drop-shadow，满帧合成）
+ * - 阅读区自带无边缘深空微暗景深，确保高密度文字与表单极致清晰
  */
 
 .workspace {
   position: fixed;
-  top: 30px;
-  bottom: 28px;
   z-index: 36;
   background: transparent;
   border: 0;
@@ -15,110 +14,131 @@
   box-shadow: none;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   overflow: visible;
-  animation: dcNeuralWorkspaceIn 440ms var(--ease-dock) both;
+  will-change: opacity, transform;
+  animation: dcNeuralInFromRight 380ms var(--ease-dock) both;
 }
 
-.workspace[data-exiting="true"] {
-  animation: dcNeuralWorkspaceOut 240ms var(--motion-ease-exit) forwards;
-  pointer-events: none;
-}
-
-@keyframes dcNeuralWorkspaceIn {
-  0% {
-    opacity: 0;
-    transform: translate3d(24px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes dcNeuralWorkspaceOut {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(18px, 0, 0);
-  }
-}
-
-.workspace[data-dock-side="right"] {
-  animation-name: dcNeuralWorkspaceInLeft;
-}
-
-.workspace[data-dock-side="right"][data-exiting="true"] {
-  animation-name: dcNeuralWorkspaceOutLeft;
-}
-
-@keyframes dcNeuralWorkspaceInLeft {
-  0% {
-    opacity: 0;
-    transform: translate3d(-24px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes dcNeuralWorkspaceOutLeft {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-18px, 0, 0);
-  }
-}
-
-/* Nano Banana 高清神经网络主干背景（自半屏巨球侧缘自然漫出） */
-.neuralTrunkArt {
+/* 无边缘深空阅读静谧层：柔化背景光噪，边缘完全消散为透明 */
+.workspace::before {
+  content: "";
   position: absolute;
-  top: -12px;
-  bottom: -12px;
-  left: -58px;
-  width: min(320px, 42%);
-  height: calc(100% + 24px);
-  object-fit: cover;
-  object-position: left center;
+  inset: -16px -24px -16px -24px;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.46;
-  filter: drop-shadow(0 0 10px rgba(210, 230, 255, 0.24));
-  mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    #000 16%,
-    #000 62%,
-    transparent 100%
-  ),
-    linear-gradient(
-      to bottom,
-      transparent 0%,
-      #000 10%,
-      #000 90%,
-      transparent 100%
-    );
-  mask-composite: intersect;
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    rgba(0, 0, 0, 0.95) 18%,
-    rgba(0, 0, 0, 0.6) 64%,
-    transparent 100%
+  background: radial-gradient(
+    ellipse 88% 92% at 50% 48%,
+    rgba(6, 9, 15, 0.74) 0%,
+    rgba(6, 9, 15, 0.44) 64%,
+    rgba(6, 9, 15, 0) 100%
   );
 }
 
-.workspace[data-dock-side="right"] .neuralTrunkArt {
+.workspace[data-exiting="true"] {
+  animation: dcNeuralOutRight 220ms var(--motion-ease-exit) forwards;
+  pointer-events: none;
+}
+
+.workspace[data-dock-side="right"] {
+  animation-name: dcNeuralInFromLeft;
+}
+
+.workspace[data-dock-side="right"][data-exiting="true"] {
+  animation-name: dcNeuralOutLeft;
+}
+
+.workspace[data-dock-side="bottom"] {
+  animation-name: dcNeuralInFromTop;
+}
+
+.workspace[data-dock-side="bottom"][data-exiting="true"] {
+  animation-name: dcNeuralOutTop;
+}
+
+.workspace[data-dock-side="top"] {
+  animation-name: dcNeuralInFromBottom;
+}
+
+.workspace[data-dock-side="top"][data-exiting="true"] {
+  animation-name: dcNeuralOutBottom;
+}
+
+@keyframes dcNeuralInFromRight {
+  0% { opacity: 0; transform: translate3d(20px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dcNeuralOutRight {
+  0% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(16px, 0, 0); }
+}
+
+@keyframes dcNeuralInFromLeft {
+  0% { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dcNeuralOutLeft {
+  0% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(-16px, 0, 0); }
+}
+
+@keyframes dcNeuralInFromTop {
+  0% { opacity: 0; transform: translate3d(0, -18px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dcNeuralOutTop {
+  0% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, -14px, 0); }
+}
+
+@keyframes dcNeuralInFromBottom {
+  0% { opacity: 0; transform: translate3d(0, 18px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dcNeuralOutBottom {
+  0% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, 14px, 0); }
+}
+
+/* tken.lol 流苏银纱轻脉背景：仅在左右贴边走廊呈竖直轻纱，上下贴边隐去以免与横向地平线重叠 */
+.neuralVeilArt {
+  position: absolute;
+  top: -16px;
+  bottom: -16px;
+  left: -108px;
+  width: 190px;
+  height: calc(100% + 32px);
+  object-fit: cover;
+  object-position: left center;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.34;
+  mix-blend-mode: screen;
+  mask-image: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.88) 26%,
+    rgba(0, 0, 0, 0.42) 66%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.88) 26%,
+    rgba(0, 0, 0, 0.42) 66%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.workspace[data-dock-side="right"] .neuralVeilArt {
   left: auto;
-  right: -58px;
+  right: -108px;
   transform: scaleX(-1);
+}
+
+.workspace[data-dock-side="top"] .neuralVeilArt,
+.workspace[data-dock-side="bottom"] .neuralVeilArt {
+  display: none;
 }
 
 /* 大标题星核区 */
@@ -127,9 +147,13 @@
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
-  padding-left: 4px;
+  padding: 2px 4px 0 0;
+}
+
+.workspace[data-dock-side="right"] .somaHeader {
+  padding: 2px 0 0 4px;
 }
 
 .somaTitleRow {
@@ -139,6 +163,10 @@
   gap: 16px;
 }
 
+.workspace[data-dock-side="right"] .somaTitleRow {
+  flex-direction: row-reverse;
+}
+
 .somaIdentity {
   display: flex;
   align-items: center;
@@ -146,13 +174,26 @@
   min-width: 0;
 }
 
+.workspace[data-dock-side="right"] .somaIdentity {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.somaStarAnchor {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .somaStar {
   width: 44px;
   height: 44px;
   object-fit: contain;
-  filter: drop-shadow(0 0 10px rgba(220, 236, 255, 0.65));
-  flex-shrink: 0;
-  margin-left: -10px;
+  pointer-events: none;
 }
 
 .somaTextGroup {
@@ -168,31 +209,31 @@
   font-weight: 500;
   letter-spacing: 0.16em;
   color: var(--hud-text-muted);
-  text-shadow: 0 2px 12px rgba(8, 10, 15, 0.96);
+  text-shadow: 0 2px 12px rgba(6, 9, 15, 0.98);
 }
 
 .somaTitle {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(22px, 2.2vw, 28px);
+  font-size: clamp(20px, 2.05vw, 26px);
   font-weight: 600;
-  letter-spacing: 0.16em;
-  line-height: 1.25;
+  letter-spacing: 0.14em;
+  line-height: 1.24;
   color: var(--hud-text-primary);
   text-shadow:
-    0 2px 18px rgba(8, 10, 15, 0.98),
-    0 0 22px rgba(220, 235, 255, 0.34);
+    0 2px 18px rgba(6, 9, 15, 0.98),
+    0 0 20px rgba(196, 224, 255, 0.34);
 }
 
-/* 纯文字返回球心按钮（无框无胶囊） */
+/* 纯文字返回球心按钮 */
 .closeBtn {
   min-height: 32px;
   min-width: 32px;
-  padding: 4px 6px;
+  padding: 4px 8px;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--hud-text-muted);
+  color: var(--hud-text-secondary);
   font-size: 12.5px;
   font-weight: 500;
   letter-spacing: 0.1em;
@@ -203,9 +244,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transform: scale(0.95);
+  transform: scale(0.96);
   transition:
-    transform 260ms var(--ease-dock),
+    transform 240ms var(--ease-dock),
     color 200ms var(--ease-standard),
     text-shadow 240ms var(--ease-standard);
 }
@@ -213,35 +254,43 @@
 .closeBtn:hover .closeGlyph,
 .closeBtn:focus-visible .closeGlyph {
   color: var(--hud-glyph-bloom);
-  transform: scale(1.16);
+  transform: scale(1.12);
   text-shadow:
-    0 2px 12px rgba(8, 10, 15, 0.96),
-    0 0 14px rgba(232, 242, 255, 0.78);
+    0 2px 12px rgba(6, 9, 15, 0.96),
+    0 0 14px rgba(226, 240, 255, 0.82);
 }
 
-/* 大标题下方的流苏白银发光主丝线（连贯纤细不间断） */
+/* 大标题下方：tken.lol 定制水平流苏银丝光带 */
 .somaFilamentWrap {
   position: relative;
-  height: 2px;
-  width: min(560px, 100%);
-  margin-top: 2px;
+  height: 20px;
+  width: min(640px, 100%);
+  margin: -7px 0 -4px -2px;
   overflow: visible;
   pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    rgba(244, 249, 255, 0.85) 0%,
-    rgba(218, 234, 255, 0.56) 36%,
-    rgba(196, 220, 252, 0.22) 72%,
-    transparent 100%
-  );
-  box-shadow: 0 0 12px rgba(214, 232, 255, 0.45);
+  display: flex;
+  align-items: center;
+}
+
+.workspace[data-dock-side="right"] .somaFilamentWrap {
+  margin: -7px -2px -4px auto;
+  justify-content: flex-end;
 }
 
 .somaFilamentArt {
-  display: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+  opacity: 0.86;
 }
 
-/* 滚动正文区域：留出清晰顶部/底部渐隐，保证整块空白空间通透呼吸 */
+.workspace[data-dock-side="right"] .somaFilamentArt {
+  transform: scaleX(-1);
+}
+
+/* 滚动正文区域 */
 .body {
   position: relative;
   z-index: 2;
@@ -249,24 +298,85 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 6px 18px 28px 10px;
+  padding: 6px 14px 36px 2px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(186, 214, 248, 0.22) transparent;
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 3%,
+    #000 2%,
     #000 94%,
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 3%,
+    #000 2%,
     #000 94%,
     transparent 100%
   );
+}
+
+.workspace[data-dock-side="right"] .body {
+  padding: 6px 2px 36px 14px;
+}
+
+.workspace[data-dock-side="top"] .body,
+.workspace[data-dock-side="bottom"] .body {
+  padding: 4px 10px 24px 10px;
+}
+
+.body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.body::-webkit-scrollbar-thumb {
+  background: rgba(186, 214, 248, 0.22);
+  border-radius: 999px;
+}
+
+.body::-webkit-scrollbar-thumb:hover {
+  background: rgba(186, 214, 248, 0.44);
+}
+
+/* 底部柔光可滚动提示（仅在下方存在未露出分支时显现，滚到底自动消散） */
+.scrollCue {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: -14px;
+  padding: 2px 0;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.scrollCueLine {
+  width: 48px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(210, 232, 255, 0.45),
+    transparent
+  );
+}
+
+.scrollCueText {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--hud-text-muted);
+  text-shadow: 0 2px 10px rgba(6, 9, 15, 0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {

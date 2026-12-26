@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import {
   mountSilkDust,
-  type SilkDustController
+  type SilkDustController,
+  type SilkDustDock
 } from '../lib/silkDustEngine';
 import type { AssistantState } from '../types/dongchen';
 import styles from './SilkDustCanvas.module.css';
@@ -13,6 +14,8 @@ interface SilkDustCanvasProps {
   globeRadius: number;
   state: AssistantState;
   wakeSignal?: number;
+  dock?: SilkDustDock | null;
+  transitioning?: boolean;
 }
 
 export function SilkDustCanvas({
@@ -21,7 +24,9 @@ export function SilkDustCanvas({
   cy,
   globeRadius,
   state,
-  wakeSignal = 0
+  wakeSignal = 0,
+  dock = null,
+  transitioning = false
 }: SilkDustCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctrlRef = useRef<SilkDustController | null>(null);
@@ -50,6 +55,14 @@ export function SilkDustCanvas({
   useEffect(() => {
     ctrlRef.current?.setState(state);
   }, [state]);
+
+  useEffect(() => {
+    ctrlRef.current?.setDocked(dock);
+  }, [dock]);
+
+  useEffect(() => {
+    ctrlRef.current?.setTransitioning(transitioning);
+  }, [transitioning]);
 
   useEffect(() => {
     if (wakeSignal > 0) {

@@ -5,6 +5,7 @@ from datetime import datetime
 from time import monotonic
 
 from core import config, db
+from voice.scripts import HOLIDAYS
 
 DEFAULT_CITY = "昆明"
 
@@ -27,17 +28,6 @@ CITIES = {
     "厦门": (24.48, 118.09),
     "哈尔滨": (45.8, 126.53),
     "昆明": (25.04, 102.71),
-}
-HOLIDAYS = {
-    "01-01": "元旦",
-    "02-14": "情人节",
-    "03-08": "妇女节",
-    "05-01": "劳动节",
-    "06-01": "儿童节",
-    "09-10": "教师节",
-    "10-01": "国庆节",
-    "12-24": "平安夜",
-    "12-25": "圣诞节",
 }
 MISSING = "暂未获取"
 
@@ -151,6 +141,14 @@ class Briefing:
 
     async def today(self):
         sky, health = await asyncio.gather(self.forecast(), self.health.read())
+        top_news = []
+        try:
+            from modules.news_advisor import get_top_briefing_news
+
+            async with asyncio.timeout(2.5):
+                top_news = await get_top_briefing_news(limit=3)
+        except Exception:  # noqa: BLE001 - news is optional for the daily briefing
+            top_news = []
         now = datetime.now()
         todos = self.engine.todos(now.date())
         greeting = (
@@ -168,6 +166,7 @@ class Briefing:
             f"CPU 占用 {health['cpuPercent']}%，内存占用 {health['memoryPercent']}%，网络"
             + ("在线。" if health["networkOnline"] else "探测未连通。")
         )
+        highlights = [summary, (top_news[0].get("title") or top_news[0].get("summary") or "资讯暂未获取")[:80] if top_news else "资讯暂未获取"]
         result = {
             **sky,
             "dateText": now.strftime("%Y年%m月%d日"),
@@ -176,9 +175,11 @@ class Briefing:
             "todoCount": len(todos),
             "todos": todos,
             "greetingTitle": title,
-            "highlights": [summary, "资讯暂未获取"],
+            "highlights": highlights,
             "health": health,
         }
+        if top_news:
+            result["topNews"] = top_news
         try:
             from voice.lines import build_briefing
 

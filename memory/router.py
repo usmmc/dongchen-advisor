@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response
 
@@ -63,3 +63,29 @@ def clear_memories(confirm: bool = False):
 @router.get("/api/memories/export")
 def export_memories():
     return store.export_memories()
+
+from memory import neuro_engine
+
+
+@router.get('/api/memory/forest')
+def memory_forest(): return neuro_engine.forest_snapshot()
+
+@router.post('/api/memory/recall')
+def memory_recall(body: dict): return neuro_engine.recall_guided(body.get('query',''),body.get('intent'),body.get('limit',8))
+
+@router.get('/api/memory/anticipations')
+def anticipations(): return neuro_engine.evaluate_proactive_triggers()
+
+@router.post('/api/memory/anticipations/{trigger_id}/feedback')
+def anticipation_feedback(trigger_id: str, body: dict): return neuro_engine.record_feedback('trigger',trigger_id,body.get('feedback','dismissed'),body.get('note',''))
+
+@router.post('/api/memory/feedback')
+def memory_feedback(body: dict): return neuro_engine.record_feedback(body.get('target_type','fiber'),body.get('target_id',''),body.get('feedback','irrelevant'),body.get('note',''))
+
+@router.post('/api/memory/sleep-consolidate')
+def sleep_consolidate(): return neuro_engine.run_sleep_consolidation()
+
+@router.delete('/api/memory/neurons/{neuron_id}',status_code=204)
+def delete_neuron(neuron_id: str):
+    if not neuro_engine.wipe_neuron(neuron_id): raise HTTPException(404,'neuron not found')
+    return Response(status_code=204)

@@ -1,0 +1,33 @@
+.veinCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 26;
+  opacity: 1;
+  transition: opacity 320ms var(--ease-dock);
+  animation: dcNeuralCanvasIn 460ms var(--ease-dock) both;
+}
+
+.veinCanvas[data-exiting="true"] {
+  opacity: 0;
+  animation: none;
+  transition: opacity 220ms var(--motion-ease-exit);
+}
+
+@keyframes dcNeuralCanvasIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veinCanvas {
+    animation: none !important;
+    transition: none !important;
+  }
+}

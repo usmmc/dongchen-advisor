@@ -2,7 +2,7 @@ from datetime import datetime
 
 from core import config, db
 
-KINDS = ("tts", "codex", "agy", "mcode", "chat")
+KINDS = ("tts", "codex", "agy", "mcode", "chat", "memory_llm")
 CLI_KINDS = ("codex", "agy", "mcode")
 
 
@@ -37,6 +37,7 @@ def summary(now=None):
         "ttsDaily": config.number("TTS_DAILY_LIMIT", 3000),
         "ttsMonthly": config.number("TTS_MONTHLY_LIMIT", 90000),
         "codexDaily": config.number("CODEX_DAILY_LIMIT", 5),
+        "memoryLlmDaily": config.number("MEMORY_LLM_DAILY_LIMIT", 50000),
     }
     return {
         "today": today,
@@ -51,6 +52,8 @@ def allowed(kind, units=1, now=None):
     validate(kind, units)
     s = summary(now)
     limits = s["limits"]
+    if kind == "memory_llm":
+        return s["today"][kind] + units <= config.number("MEMORY_LLM_DAILY_LIMIT", 50000)
     if kind == "tts":
         return (
             s["today"][kind] + units <= limits["ttsDaily"]

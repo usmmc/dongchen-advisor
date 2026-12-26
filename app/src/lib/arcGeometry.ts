@@ -7,7 +7,7 @@
  * 剩余一整块空白区域无缝展开无框纯文字神经网络分支侧边栏。
  */
 
-export type DockSide = 'left' | 'right';
+export type DockSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface ArcLayoutMetrics {
   width: number;
@@ -29,6 +29,17 @@ export interface ArcLayoutMetrics {
   dockRightCx: number;
   /** 半屏贴边态：露出半球在屏幕内占据的水平宽度（px） */
   dockExposedWidth: number;
+  neuralCorridorWidth: number;
+  workspaceLeftLeftDock: number;
+  workspaceRightLeftDock: number;
+  workspaceLeftRightDock: number;
+  workspaceRightRightDock: number;
+  dockHorizonRadius: number;
+  dockHorizonScale: number;
+  dockExposedHeight: number;
+  dockTopCy: number;
+  dockBottomCy: number;
+  neuralCorridorHeight: number;
 
   /** 上半弧：球体与抬头文字之间的发光银线隔离弧（与球体同心） */
   dividerRadius: number;
@@ -88,15 +99,20 @@ export function computeArcLayout(width: number, height: number): ArcLayoutMetric
   );
   const globeRadius = stageSize * 0.39;
 
-  // 半屏贴边巨球：垂直方向占满整屏高度，水平露出半个饱满球体占据约 34%–40% 屏幕宽度
-  const dockGiantRadius = Math.round(
-    clamp(Math.min(h * 0.54, w * 0.38), 275, 620)
-  );
+  const dockGiantRadius = Math.round(clamp(Math.min(h * 0.54, w * 0.34), 260, 560));
   const dockScale = Number(((dockGiantRadius / 0.39) / stageSize).toFixed(4));
-  // 球心精准贴于视口左/右边缘，只露出饱满半边球体
-  const dockLeftCx = Math.round(dockGiantRadius * 0.02);
-  const dockRightCx = Math.round(w - dockGiantRadius * 0.02);
-  const dockExposedWidth = Math.round(dockGiantRadius * 1.02);
+  const dockExposedWidth = Math.round(dockGiantRadius * (compact ? 0.66 : 0.72));
+  const dockLeftCx = Math.round(dockExposedWidth - dockGiantRadius);
+  const dockRightCx = Math.round(w - dockLeftCx);
+  const neuralCorridorWidth = compact ? 74 : 98;
+  const outerMargin = compact ? 28 : 48;
+  const innerClearance = dockExposedWidth + neuralCorridorWidth;
+  const dockHorizonRadius = Math.round(clamp(Math.min(w * 0.54, h * 0.68), 380, 760));
+  const dockHorizonScale = Number(((dockHorizonRadius / 0.39) / stageSize).toFixed(4));
+  const dockExposedHeight = Math.round(clamp(h * (compact ? 0.25 : 0.27), 162, 248));
+  const dockTopCy = Math.round(dockExposedHeight - dockHorizonRadius);
+  const dockBottomCy = Math.round(h - dockExposedHeight + dockHorizonRadius);
+  const neuralCorridorHeight = compact ? 58 : 74;
 
   // 1. 发光银线与星标隔离装饰（与地球仪同心，紧贴球体上方外缘）
   const dividerGap = clamp(globeRadius * 0.145, 20, 34);
@@ -177,6 +193,17 @@ export function computeArcLayout(width: number, height: number): ArcLayoutMetric
     dockLeftCx,
     dockRightCx,
     dockExposedWidth,
+    neuralCorridorWidth,
+    workspaceLeftLeftDock: innerClearance,
+    workspaceRightLeftDock: outerMargin,
+    workspaceLeftRightDock: outerMargin,
+    workspaceRightRightDock: innerClearance,
+    dockHorizonRadius,
+    dockHorizonScale,
+    dockExposedHeight,
+    dockTopCy,
+    dockBottomCy,
+    neuralCorridorHeight,
     dividerRadius,
     dividerSpanDeg,
     topNavCenterY,
@@ -203,6 +230,85 @@ export function computeArcLayout(width: number, height: number): ArcLayoutMetric
     inputArcRadius,
     inputWidth,
     compact
+  };
+}
+
+export interface DockPose {
+  side: DockSide;
+  cx: number;
+  cy: number;
+  radius: number;
+  scale: number;
+  workspace: { left: number; right: number; top: number; bottom: number };
+  corridorAxis: number;
+}
+
+export const GLOBE_TILE_OUTER_RATIO = 1.032;
+
+export interface RimOverlayRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  transform: string;
+}
+
+/** The 768px orbital halo has its crest 324px from the image center. */
+export function getCenteredHaloRect(layout: ArcLayoutMetrics): RimOverlayRect {
+  const size = layout.globeRadius * 1.115 * (768 / 324);
+  return {
+    left: layout.cx - size / 2,
+    top: layout.cy - size / 2,
+    width: size,
+    height: size,
+    transform: 'none'
+  };
+}
+
+/** Both rims have a 640px crest radius. Mirrors use the default center transform origin. */
+export function getDockedRimRect({ side, cx, cy, radius }: DockPose): RimOverlayRect {
+  const extent = radius * 1.028 * (768 / 640);
+  if (side === 'left' || side === 'right') {
+    return {
+      left: side === 'left' ? cx : cx - extent,
+      top: cy - extent,
+      width: extent,
+      height: 2 * extent,
+      transform: side === 'left' ? 'none' : 'scaleX(-1)'
+    };
+  }
+  return {
+    left: cx - extent,
+    top: side === 'top' ? cy : cy - extent,
+    width: 2 * extent,
+    height: extent,
+    transform: side === 'top' ? 'scaleY(-1)' : 'none'
+  };
+}
+
+export function getDockPose(layout: ArcLayoutMetrics, side: DockSide): DockPose {
+  const { width: w, height: h, compact } = layout;
+  if (side === 'left') return {
+    side, cx: layout.dockLeftCx, cy: layout.cy, radius: layout.dockGiantRadius, scale: layout.dockScale,
+    workspace: { left: layout.workspaceLeftLeftDock, right: layout.workspaceRightLeftDock, top: 26, bottom: 24 },
+    corridorAxis: layout.dockExposedWidth + layout.neuralCorridorWidth * 0.46
+  };
+  if (side === 'right') return {
+    side, cx: layout.dockRightCx, cy: layout.cy, radius: layout.dockGiantRadius, scale: layout.dockScale,
+    workspace: { left: layout.workspaceLeftRightDock, right: layout.workspaceRightRightDock, top: 26, bottom: 24 },
+    corridorAxis: w - layout.dockExposedWidth - layout.neuralCorridorWidth * 0.46
+  };
+  const horizInset = Math.max(compact ? 36 : 64, Math.round((w - 940) * 0.5));
+  const common = { cx: layout.cx, radius: layout.dockHorizonRadius, scale: layout.dockHorizonScale };
+  if (side === 'bottom') return {
+    side, ...common, cy: layout.dockBottomCy,
+    workspace: { left: horizInset, right: horizInset, top: compact ? 20 : 28, bottom: layout.dockExposedHeight + layout.neuralCorridorHeight },
+    corridorAxis: h - layout.dockExposedHeight - layout.neuralCorridorHeight * 0.48
+  };
+  return {
+    side, ...common, cy: layout.dockTopCy,
+    workspace: { left: horizInset, right: horizInset, top: layout.dockExposedHeight + layout.neuralCorridorHeight, bottom: compact ? 20 : 28 },
+    corridorAxis: layout.dockExposedHeight + layout.neuralCorridorHeight * 0.48
   };
 }
 
@@ -297,33 +403,60 @@ export function distributeLeftArc(
   });
 }
 
-/**
- * 半屏巨球贴边态：计算按钮浮于「露出的那半边球体表面」上的弧形坐标。
- * - side === 'left'：球体贴左边缘，露出右半球，按钮沿 52° → 128° 分布于球面内侧（半径 ~0.64R）；
- * - side === 'right'：球体贴右边缘，露出左半球，按钮沿 308° → 232° 分布于球面内侧（半径 ~0.64R）。
- */
+export interface DockedOptionPlacement extends ArcPlacement {
+  rimX: number;
+  rimY: number;
+  nx: number;
+  ny: number;
+}
+
 export function distributeHalfGlobeOptions(
   side: DockSide,
   dockCx: number,
   cy: number,
   giantRadius: number,
-  count: number
-): ArcPlacement[] {
-  if (count <= 0) return [];
-  const surfaceRadius = giantRadius * 0.63;
-  const spanDeg = Math.min(82, Math.max(44, (count - 1) * 22));
-  const startDeg = side === 'left' ? 90 - spanDeg * 0.5 : 270 + spanDeg * 0.5;
-  const endDeg = side === 'left' ? 90 + spanDeg * 0.5 : 270 - spanDeg * 0.5;
-
-  return Array.from({ length: count }, (_, idx) => {
-    const ratio = count === 1 ? 0.5 : idx / (count - 1);
-    const deg = startDeg + (endDeg - startDeg) * ratio;
-    const pt = polarPoint(dockCx, cy, surfaceRadius, deg);
-    const angleDeg =
-      side === 'left'
-        ? clamp((deg - 90) * 0.08, -4, 4)
-        : clamp((270 - deg) * 0.08, -4, 4);
-    return { x: pt.x, y: pt.y, angleDeg };
+  count: number,
+  viewportW?: number,
+  viewportH?: number
+): DockedOptionPlacement[] {
+  if (count <= 0 || giantRadius <= 0) return [];
+  if (side === 'top' || side === 'bottom') {
+    const bottom = side === 'bottom';
+    const w = viewportW ?? Math.max(820, dockCx * 2);
+    const h = viewportH ?? Math.max(600, bottom ? cy : 2 * Math.abs(cy));
+    const orbit = giantRadius * 0.915;
+    const margin = 64;
+    const limitX = Math.asin(clamp((w / 2 - margin) / orbit, 0, 1));
+    const minCos = clamp((bottom ? cy - (h - 42) : 42 - cy) / orbit, 0, 0.995);
+    const limitY = Math.acos(minCos);
+    const limit = Math.min(limitX, limitY, 0.72);
+    return Array.from({ length: count }, (_, i) => {
+      const angle = count === 1 ? 0 : limit * (2 * i / (count - 1) - 1);
+      const nx = Math.sin(angle), ny = (bottom ? -1 : 1) * Math.cos(angle);
+      return { x: dockCx + nx * orbit, y: cy + ny * orbit, angleDeg: 0, nx, ny,
+        rimX: dockCx + nx * giantRadius * 1.012, rimY: cy + ny * giantRadius * 1.012 };
+    });
+  }
+  const dir = side === 'left' ? 1 : -1;
+  const orbit = giantRadius * 0.9;
+  // Invert rounded layout coordinates conservatively: the five arguments omit w and h.
+  const h = (cy - 0.5) / 0.495;
+  const possiblyCompact = h <= 760 || giantRadius <= Math.round(1180 * 0.34);
+  const inset = giantRadius - Math.round(giantRadius * (possiblyCompact ? 0.66 : 0.72));
+  // Leave a subpixel guard against sin/acos roundoff at exact viewport limits.
+  const guard = 0.01;
+  const xLimit = Math.acos(clamp((44 + guard + inset) / orbit, 0, 1));
+  const dy = Math.min(h * 0.36, cy - 88, h - cy - 88) - guard;
+  const limit = Math.min(xLimit, Math.asin(clamp(dy / orbit, 0, 1)));
+  return Array.from({ length: count }, (_, i) => {
+    const angle = count === 1 ? 0 : limit * (2 * i / (count - 1) - 1);
+    const nx = dir * Math.cos(angle);
+    const ny = Math.sin(angle);
+    return {
+      x: dockCx + nx * orbit, y: cy + ny * orbit, angleDeg: 0, nx, ny,
+      rimX: dockCx + nx * giantRadius * 1.015,
+      rimY: cy + ny * giantRadius * 1.015
+    };
   });
 }
 
@@ -373,4 +506,98 @@ export function describePolarArc(
   const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
   const sweep = endDeg >= startDeg ? 1 : 0;
   return `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} A ${radius.toFixed(1)} ${radius.toFixed(1)} 0 ${largeArc} ${sweep} ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
+}
+
+export interface ZoomCoupledOrbit {
+  liveZoom: number;
+  effectiveGlobeRadius: number;
+  haloScale: number;
+  haloOpacity: number;
+  topShiftY: number;
+  bottomShiftY: number;
+  leftShiftX: number;
+  textMicroScale: number;
+  rightSafeRadius: number;
+}
+
+export function computeZoomCoupledOrbit(layout: ArcLayoutMetrics, liveZoom: number): ZoomCoupledOrbit {
+  const z = clamp(liveZoom, 0.78, 1.38);
+  const effectiveGlobeRadius = layout.globeRadius * z;
+  const delta = layout.globeRadius * (z - 1);
+  return {
+    liveZoom: z, effectiveGlobeRadius, haloScale: z,
+    haloOpacity: clamp(0.86 + (z - 1) * 0.22, 0.72, 0.98),
+    topShiftY: Math.max(14 - layout.topTelZenithY, delta > 0 ? -delta * 0.92 : Math.min(24, -delta * 0.68)),
+    bottomShiftY: Math.min(layout.height - 26 - layout.inputArcBottomY, delta * 0.82),
+    leftShiftX: Math.max(layout.leftOrbitRadius + 88 - layout.cx, -delta * 0.98),
+    textMicroScale: clamp(1 + (z - 1) * 0.22, 0.94, 1.07),
+    rightSafeRadius: Math.max(layout.rightOrbitRadius, effectiveGlobeRadius * 1.175 + 22)
+  };
+}
+
+export interface RightEntryGeometry {
+  leftX: number;
+  maxWidth: number;
+  edgeOpacity: number;
+}
+
+function rightEnvelope(layout: ArcLayoutMetrics, zoom: number, top: number, bottom: number,
+  padding: number, allowInset: boolean) {
+  const { effectiveGlobeRadius: radius, rightSafeRadius: safeR } = computeZoomCoupledOrbit(layout, zoom);
+  // The widest chord in the entire row is the one nearest the equator.
+  const dy = clamp(layout.cy, Math.min(top, bottom), Math.max(top, bottom)) - layout.cy;
+  const arcDx = Math.sqrt(Math.max(0, safeR * safeR - dy * dy));
+  const floorDx = Math.max(radius * 0.56, layout.globeRadius * 0.52);
+  const edge = layout.width - padding;
+  const minWidth = layout.compact ? 172 : 204;
+  // Round outward at the circle: nearest-pixel rounding can cut into the halo.
+  let leftX = Math.max(Math.round(layout.cx + floorDx), Math.ceil(layout.cx + arcDx));
+  if (allowInset && edge - leftX < minWidth) {
+    leftX = Math.min(leftX, Math.ceil(Math.max(layout.cx + radius * 1.07, edge - minWidth)));
+  }
+  const available = edge - leftX;
+  // Preserve the viewport even when the 150px minimum is physically impossible.
+  const hoverLimit = Math.floor((available - 7) / 1.032);
+  const maxWidth = Math.max(0, Math.min(hoverLimit, layout.rightMaxItemWidth, Math.max(150, available - 10)));
+  return { leftX, maxWidth };
+}
+
+export function computeRightEntryGeometry(layout: ArcLayoutMetrics, liveZoom: number,
+  entryTopY: number, entryBottomY: number, rightPadding = 22): RightEntryGeometry {
+  const centerY = (entryTopY + entryBottomY) * 0.5;
+  const rel = Math.abs(centerY - layout.cy) / Math.max(1, (layout.rightBottom - layout.rightTop) * 0.55);
+  return {
+    ...rightEnvelope(layout, liveZoom, entryTopY, entryBottomY, rightPadding, true),
+    edgeOpacity: clamp(1.08 - Math.max(0, rel - 0.72) * 0.7, 0.55, 1)
+  };
+}
+
+export function computeRightHeaderPlacement(layout: ArcLayoutMetrics, liveZoom: number, rightPadding = 22) {
+  const top = layout.rightHeaderTop;
+  const { leftX, maxWidth } = rightEnvelope(layout, liveZoom, top, layout.rightTop, rightPadding, false);
+  return { left: leftX, top, maxWidth };
+}
+
+export interface CommandDockGeometry {
+  nodeCx: number;
+  nodeCy: number;
+  nodeSize: number;
+  barCx: number;
+  barBottomY: number;
+  barWidth: number;
+  barHeight: number;
+}
+
+export function computeCommandDockGeometry(layout: ArcLayoutMetrics, liveZoom: number): CommandDockGeometry {
+  const { cx, height, compact, subtitleTop, inputArcBottomY } = layout;
+  const { bottomShiftY } = computeZoomCoupledOrbit(layout, liveZoom);
+  return {
+    nodeCx: cx,
+    nodeCy: Math.round(clamp(inputArcBottomY + bottomShiftY, subtitleTop + 68, height - 34)),
+    nodeSize: compact ? 48 : 54,
+    barCx: cx,
+    barBottomY: Math.round(clamp(height - (compact ? 26 : 38), subtitleTop + 62, height - 20)),
+    barWidth: Math.round(clamp(layout.width * 0.44, 380, 620)),
+    barHeight: compact ? 46 : 50
+  };
 }

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import sqlite3
@@ -86,7 +86,10 @@ def create_memory(data: dict[str, Any]) -> dict[str, Any]:
             "INSERT INTO memories(category, content, tags, importance, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (category, content, json.dumps(tags, ensure_ascii=False), importance, data.get("source", "manual"), now, now),
         )
-        return _row(con.execute("SELECT * FROM memories WHERE id=?", (cur.lastrowid,)).fetchone())
+        item = _row(con.execute("SELECT * FROM memories WHERE id=?", (cur.lastrowid,)).fetchone())
+        from memory.neuro_engine import _put
+        _put(con,item["content"],item["category"],item["tags"],item["importance"],item["source"],item["id"])
+        return item
 
 
 def get_memory(memory_id: int) -> dict[str, Any] | None:
@@ -124,18 +127,57 @@ def update_memory(memory_id: int, changes: dict[str, Any]) -> dict[str, Any] | N
         cur = con.execute(f"UPDATE memories SET {', '.join(fields)} WHERE id=?", values)
         if not cur.rowcount:
             return None
+        row = con.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+        from memory.neuro_engine import _put
+        _put(con,row["content"],row["category"],_json_list(row["tags"]),row["importance"],row["source"],memory_id)
     return get_memory(memory_id)
 
 
 def delete_memory(memory_id: int) -> bool:
     with db.connect() as con:
+        neuron = con.execute(
+            "SELECT id FROM mem_neurons WHERE legacy_memory_id=?", (memory_id,)
+        ).fetchone()
         cur = con.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+        if neuron:
+            neuron_id = neuron["id"]
+            con.execute(
+                "DELETE FROM mem_fibers WHERE src_id=? OR dst_id=?",
+                (neuron_id, neuron_id),
+            )
+            con.execute(
+                "DELETE FROM mem_primed_capsules WHERE anchor_neuron_id=?",
+                (neuron_id,),
+            )
+            con.execute(
+                "DELETE FROM prospective_triggers WHERE neuron_id=?", (neuron_id,)
+            )
+            con.execute("DELETE FROM mem_neurons WHERE id=?", (neuron_id,))
     return bool(cur.rowcount)
 
 
 def clear_memories() -> None:
     with db.connect() as con:
+        neuron_ids = [
+            row["id"]
+            for row in con.execute(
+                "SELECT id FROM mem_neurons WHERE legacy_memory_id IS NOT NULL"
+            )
+        ]
+        for neuron_id in neuron_ids:
+            con.execute(
+                "DELETE FROM mem_fibers WHERE src_id=? OR dst_id=?",
+                (neuron_id, neuron_id),
+            )
+            con.execute(
+                "DELETE FROM mem_primed_capsules WHERE anchor_neuron_id=?",
+                (neuron_id,),
+            )
+            con.execute(
+                "DELETE FROM prospective_triggers WHERE neuron_id=?", (neuron_id,)
+            )
         con.execute("DELETE FROM memories")
+        con.execute("DELETE FROM mem_neurons WHERE legacy_memory_id IS NOT NULL")
 
 
 def export_memories() -> dict[str, Any]:
