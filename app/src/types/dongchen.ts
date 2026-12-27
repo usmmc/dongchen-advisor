@@ -597,6 +597,8 @@ export interface WsEventEnvelope<T = unknown> {
 /* ===== 云端推送与 OTA 自动更新 ===== */
 
 export interface CloudUpdateEvent {
+  artifact_url?: string;
+  apk_url?: string;
   id?: string;
   version: string;
   current_version?: string;

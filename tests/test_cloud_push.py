@@ -87,7 +87,7 @@ def test_publish_and_download(cloud, tmp_path, monkeypatch):
     assert result["manifest_url"] == "http://testserver/updates/latest.json"
     assert server.broker.recent_events[-1][1]["mandatory"] is True
     assert upload(cloud, platform="darwin-x86_64").is_success
-    stored = json.loads((tmp_path / "latest.json").read_text())
+    stored = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
     assert set(stored["platforms"]) == {"darwin-aarch64", "darwin-x86_64"}
     assert cloud.get("/health").json()["latest_version"] == "0.2.1"
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://push.example/")
@@ -126,7 +126,7 @@ def test_broadcast_and_replay(tmp_path):
                 and data["id"] == response.json()["id"]
                 and data["priority"] == 75
             )
-            assert json.loads((tmp_path / "events.jsonl").read_text())["data"] == data
+            assert json.loads((tmp_path / "events.jsonl").read_text(encoding="utf-8"))["data"] == data
             await stream.aclose()
             await server.broker.publish("message", {"id": "next"})
             replay = server.broker.stream(data["id"])
@@ -183,7 +183,8 @@ def test_notifications():
     asyncio.run(run())
 
 
-def test_manifest():
+def test_manifest(monkeypatch):
+    monkeypatch.setenv("DONGCHEN_UPDATER_PLATFORM", "darwin-aarch64")
     async def run():
         client = CloudPushClient()
         assert (await client.check_update())[

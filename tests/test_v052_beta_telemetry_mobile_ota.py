@@ -39,3 +39,39 @@ def test_mobile_zip_contains_no_traversal():
     with zipfile.ZipFile(payload, "w") as archive:
         archive.writestr("../escape.txt", "bad")
     assert payload.getvalue()
+
+
+def test_android_apk_release_and_mobile_manifest(monkeypatch, tmp_path):
+    import hashlib
+
+    from fastapi.testclient import TestClient
+
+    from cloud_push.server import app
+
+    monkeypatch.setenv("CLOUD_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CLOUD_ADMIN_TOKEN", "admin")
+    monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    monkeypatch.delenv("CLOUD_CLIENT_TOKEN", raising=False)
+    with TestClient(app, headers={"Authorization": "Bearer admin"}) as client:
+        def upload(platform, name, content):
+            return client.post(
+                "/api/admin/releases", data={"platform": platform, "version": "0.5.2"},
+                files={"file": (name, content)},
+            )
+
+        assert upload("windows-x86_64", "app.exe", b"exe").status_code == 422
+        assert upload("android-apk", "app.apk", b"apk").status_code == 200
+        apk = client.get("/updates/latest.json").json()["platforms"]["android-apk"]
+        assert apk["signature"] == "sha256:" + hashlib.sha256(b"apk").hexdigest()
+        assert apk["url"].endswith(".apk")
+        assert client.get(apk["url"]).content == b"apk"
+        mobile = client.get("/updates/mobile/latest.json").json()
+        assert mobile["apk_available"] and not mobile["available"]
+        assert mobile["apk_url"] == apk["url"]
+        payload = BytesIO()
+        with zipfile.ZipFile(payload, "w") as archive:
+            archive.writestr("index.html", "hello")
+        assert upload("mobile-web", "mobile-web.zip", payload.getvalue()).status_code == 200
+        mobile = client.get("/updates/mobile/latest.json").json()
+        assert mobile["available"] and mobile["artifact_url"].endswith(".zip")
+        assert mobile["apk_url"] == apk["url"]

@@ -1,4 +1,4 @@
-import { applyMobileHotUpdate, checkMobileRemoteUpdate, mobileCloudBase, newerMobileVersion, registerPwaServiceWorker, subscribeMobilePushStream } from './lib/pwaUpdater';
+import { applyMobileHotUpdate, checkMobileRemoteUpdate, isAndroidApk, mobileCloudBase, newerMobileVersion, registerPwaServiceWorker, subscribeMobilePushStream } from './lib/pwaUpdater';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DailyHud } from './components/DailyHud';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -118,6 +118,8 @@ export function App() {
       if (res.ok && res.has_update && res.latest_version) {
         setUpdateError(null);
         setCloudUpdate({
+          artifact_url: 'artifact_url' in res ? res.artifact_url : undefined,
+          apk_url: 'apk_url' in res ? res.apk_url : undefined,
           version: res.latest_version,
           current_version: res.current_version,
           has_update: true,
@@ -170,11 +172,12 @@ export function App() {
     if (isDesktopApp() || demoMode || !pushEnabled || !cloudBase || backendConnected) return;
     return subscribeMobilePushStream(cloudBase, cloudToken, {
       onRelease: event => {
+        if (isAndroidApk()) return void runSilentUpdateCheck();
         if (newerMobileVersion(event.version)) { setUpdateError(null); setCloudUpdate(event); }
       },
       onPush: event => { setCloudPush(event); setExternalSubtitle(event.message); }
     });
-  }, [cloudBase, cloudToken, demoMode, pushEnabled, backendConnected]);
+  }, [cloudBase, cloudToken, demoMode, pushEnabled, backendConnected, runSilentUpdateCheck]);
 
   const loadBootData = useCallback(async () => {
     if (isLoadingBootRef.current) return;
@@ -302,6 +305,7 @@ export function App() {
         }
       },
       onCloudUpdate: (event) => {
+        if (isAndroidApk()) return void runSilentUpdateCheck();
         setUpdateError(null);
         if (!isDesktopApp() && !newerMobileVersion(event.version)) return;
         setCloudUpdate(event);
@@ -401,10 +405,18 @@ export function App() {
     setUpdateProgress({ stage: 'downloading', percent: 5 });
     try {
       if (!isDesktopApp()) {
-        await new Promise(resolve => setTimeout(resolve, 250));
-        setUpdateProgress({stage:'installing', percent:60});
-        await new Promise(resolve => setTimeout(resolve, 250));
-        await applyMobileHotUpdate(() => setUpdateProgress({stage:'restarting', percent:100}));
+        if (!isAndroidApk()) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          setUpdateProgress({stage:'installing', percent:60});
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        const artifactUrl = cloudUpdate?.artifact_url;
+        const sameOrigin = artifactUrl && cloudBase && new URL(artifactUrl).origin === new URL(cloudBase).origin;
+        await applyMobileHotUpdate({
+          artifactUrl, version: cloudUpdate?.version,
+          token: sameOrigin ? cloudToken || undefined : undefined,
+          onProgress: setUpdateProgress
+        });
         return;
       }
       const res = await installDesktopUpdate(cloudUpdate?.manifest_url);
@@ -421,7 +433,7 @@ export function App() {
           : '自动更新失败，请检查云端更新地址与签名配置。'
       );
     }
-  }, [cloudUpdate?.manifest_url, updateInstalling]);
+  }, [cloudUpdate, cloudBase, cloudToken, updateInstalling]);
 
   return (
     <div className={styles.shell} data-stage="hud">

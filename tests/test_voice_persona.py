@@ -220,7 +220,10 @@ def test_scene_clip():
 
 
 def test_router(monkeypatch):
+    import sys
+
     monkeypatch.setattr(tts, "_local", no_local)
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)
     app = FastAPI()
     app.include_router(router.router)
     with TestClient(app) as c:

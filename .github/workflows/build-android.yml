@@ -1,0 +1,89 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Release notes
+        type: string
+        default: ''
+      publish_ota:
+        description: Publish APK to Cloud Push
+        type: boolean
+        default: true
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build mobile frontend
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+          test -s dist/index.html
+          cp -R dist/. ../mobile/android/app/src/main/assets/www/
+          echo "VERSION=$(node -p 'require("./package.json").version')" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Assemble signed APK
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_B64" ]]; then
+            export ANDROID_KEYSTORE_PATH=/tmp/dongchen-android.keystore
+            trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+            umask 077
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+            unset ANDROID_KEYSTORE_B64
+          fi
+          gradle assembleRelease --no-daemon
+      - name: Verify APK signature
+        run: |
+          mkdir -p dist
+          apk="dist/Dongchen-Advisor-${VERSION}-android.apk"
+          cp mobile/android/app/build/outputs/apk/release/app-release*.apk "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$signer" verify --verbose "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dongchen-advisor-android-apk
+          path: dist/Dongchen-Advisor-*.apk
+          if-no-files-found: error
+      - name: Publish Android release
+        if: inputs.publish_ota == true
+        env:
+          CLOUD_PUSH_URL: ${{ secrets.CLOUD_PUSH_URL }}
+          CLOUD_ADMIN_TOKEN: ${{ secrets.CLOUD_ADMIN_TOKEN }}
+          NOTES: ${{ inputs.release_notes }}
+        run: |
+          if [[ -z "$CLOUD_PUSH_URL" || -z "$CLOUD_ADMIN_TOKEN" ]]; then
+            echo 'Cloud Push is not configured; skipping publication.'
+            exit 0
+          fi
+          apk="dist/Dongchen-Advisor-${VERSION}-android.apk"
+          digest=$(sha256sum "$apk" | cut -d' ' -f1)
+          curl --fail-with-body -X POST "${CLOUD_PUSH_URL%/}/api/admin/releases" \
+            -H "Authorization: Bearer $CLOUD_ADMIN_TOKEN" \
+            -F "file=@$apk" -F 'platform=android-apk' -F "version=$VERSION" \
+            -F "signature=sha256:$digest" --form-string "notes=$NOTES"

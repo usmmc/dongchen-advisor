@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lightweight launcher for locally installed Gradle 8.7 (also provided by setup-gradle).
+set -eu
+cd "$(dirname "$0")"
+exec gradle "$@"

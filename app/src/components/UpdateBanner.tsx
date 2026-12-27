@@ -1,3 +1,4 @@
+import { isAndroidApk } from '../lib/pwaUpdater';
 import type {
   CloudPushEvent,
   CloudUpdateEvent,
@@ -36,6 +37,7 @@ export function UpdateBanner({
 }: UpdateBannerProps) {
   if (!cloudUpdate && !cloudPush) return null;
 
+  const android = isAndroidApk();
   const inDesktop = isDesktopApp();
   const touchTarget = inDesktop ? undefined : { minHeight: 44, minWidth: 44 };
 
@@ -61,16 +63,16 @@ export function UpdateBanner({
             )}
           </div>
 
-          <span className={styles.versionPill}>{inDesktop ? '桌面端签名更新' : '移动端远程热更新'}</span>
+          <span className={styles.versionPill}>{android ? 'Android APK 远程热更新' : inDesktop ? '桌面端签名更新' : '移动端远程热更新'}</span>
           <p className={styles.body}>
-            {cloudUpdate.notes?.trim() || !inDesktop && '刷新以加载云端最新界面。' ||
+            {cloudUpdate.notes?.trim() || android && !cloudUpdate.artifact_url && '请下载新版 APK 安装。' || !inDesktop && '刷新以加载云端最新界面。' ||
               `检测到新版本 v${cloudUpdate.version}，无需手动覆盖安装包，支持一键签名校验并自动重启升级。`}
           </p>
 
           {installing && progress && (
             <div className={styles.progressWrap}>
               <div className={styles.progressRow}>
-                <span>{inDesktop ? STAGE_LABEL[progress.stage] : ({downloading:'正在准备更新…', installing:'正在更新缓存…', restarting:'正在刷新界面…'})[progress.stage]}</span>
+                <span>{inDesktop ? STAGE_LABEL[progress.stage] : ({downloading:android ? '正在下载更新包…' : '正在准备更新…', installing:android ? '正在解压更新包…' : '正在更新缓存…', restarting:'正在刷新界面…'})[progress.stage]}</span>
                 <span>{Math.min(100, Math.max(0, Math.round(progress.percent)))}%</span>
               </div>
               <div className={styles.progressTrack} aria-hidden="true">
@@ -100,7 +102,13 @@ export function UpdateBanner({
                 稍后
               </button>
             )}
-            <button style={touchTarget}
+            {android && cloudUpdate.apk_url && !installing && (
+              <button type="button" style={touchTarget} className={styles.btnGhost}
+                onClick={() => window.__DONGCHEN_ANDROID__?.openExternalUrl(cloudUpdate.apk_url!)}>
+                下载 APK
+              </button>
+            )}
+            {(!android || cloudUpdate.artifact_url) && <button style={touchTarget}
               type="button"
               className={styles.btnPrimary}
               disabled={installing}
@@ -119,7 +127,7 @@ export function UpdateBanner({
                     ? '一键更新并重启'
                     : '一键热更新并刷新'}
               </span>
-            </button>
+            </button>}
           </div>
         </section>
       )}

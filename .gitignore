@@ -35,3 +35,11 @@ build/
 *.key
 *.key.pub
 cloud_push/data/
+
+# Android
+*.keystore
+*.jks
+.gradle/
+mobile/android/local.properties
+mobile/android/app/src/main/assets/www/*
+!mobile/android/app/src/main/assets/www/.gitkeep

@@ -1,6 +1,7 @@
 """Single-worker release store and live notification broker."""
 
 import asyncio
+import hashlib
 import hmac
 import json
 import os
@@ -42,6 +43,8 @@ def now():
 
 @app.middleware("http")
 async def authorize(request: Request, call_next):
+    if request.method == "OPTIONS" and "access-control-request-method" in request.headers:
+        return await call_next(request)
     path = request.url.path
     admin = path.startswith("/api/admin/")
     if admin or path.startswith(("/updates/", "/api/push/stream", "/api/beta/")):
@@ -149,11 +152,19 @@ def latest(request: Request):
 
 @app.get("/updates/mobile/latest.json")
 def mobile_latest(request: Request):
-    result = manifest()
-    entry = (result.get("platforms") or {}).get("mobile-web")
-    if not entry:
+    result = latest(request)
+    platforms = result["platforms"]
+    entry = platforms.get("mobile-web", {})
+    apk_url = platforms.get("android-apk", {}).get("url")
+    if not entry and not apk_url:
         raise HTTPException(404, "尚未发布移动端版本")
-    return {"version": result.get("version"), "notes": result.get("notes", ""), "pub_date": result.get("pub_date"), "platform": "mobile-web", "available": True, "web_url": entry.get("web_url") or f"{base_url(request)}/mobile/", "artifact_url": entry.get("url")}
+    return {
+        "version": result.get("version"), "notes": result.get("notes", ""),
+        "pub_date": result.get("pub_date"), "platform": "mobile-web",
+        "available": bool(entry), "artifact_url": entry.get("url"),
+        "web_url": entry.get("web_url") or f"{base_url(request)}/mobile/",
+        "apk_url": apk_url, "apk_available": bool(apk_url),
+    }
 
 
 def _mobile_path(asset_path):
@@ -308,7 +319,13 @@ def save_release(source, metadata, platform, entry):
     )
     platforms[platform] = entry
     with atomic_file(root / "releases" / entry["artifact"]) as out:
-        shutil.copyfileobj(source, out, length=1024 * 1024)
+        digest = hashlib.sha256() if not entry["signature"] else None
+        while chunk := source.read(1024 * 1024):
+            out.write(chunk)
+            if digest:
+                digest.update(chunk)
+        if digest:
+            entry["signature"] = f"sha256:{digest.hexdigest()}"
     with atomic_file(root / "latest.json") as out:
         out.write(
             json.dumps(dict(metadata, platforms=platforms), ensure_ascii=False).encode()
@@ -335,14 +352,16 @@ async def release(
                 ".tar.gz",
                 ".dmg",
                 ".exe",
-                ".msi", ".zip",
+                ".msi",
+                ".zip",
+                ".apk",
             )
             if (file.filename or "").endswith(ext)
         ),
         ".app.tar.gz",
     )
     filename = f"Dongchen-Advisor-{version}-{platform}{suffix}"
-    if platform != "mobile-web" and not signature.strip():
+    if platform not in ("mobile-web", "android-apk") and not signature.strip():
         raise HTTPException(422, "签名为空")
     if not SAFE_NAME.fullmatch(filename):
         raise HTTPException(422, "签名为空或文件名过长")
@@ -381,7 +400,6 @@ async def release(
                     os.replace(mobile_root, backup)
                 os.replace(extracted, mobile_root)
                 shutil.rmtree(backup, ignore_errors=True)
-            entry["signature"] = entry["signature"] or f"sha256:{__import__('hashlib').sha256(release_path.read_bytes()).hexdigest()}"
             entry["web_url"] = f"{base}/mobile/"
             with atomic_file(data_dir() / "latest.json") as out:
                 existing = manifest()
