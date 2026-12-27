@@ -46,6 +46,7 @@ BOOL_FIELDS = {
     "sleep_enabled",
     "water_enabled",
     "schedule_enabled",
+    "beta_telemetry_enabled", "beta_include_chat", "beta_include_logs",
 }
 
 
@@ -68,6 +69,7 @@ def get_settings():
     except (TypeError, ValueError):
         allowed = []
     allowed = [name for name in allowed if name in sysadmin.APP_PREFIXES]
+    from modules import beta_telemetry
     return {
         **{k: config.env.get(k.upper()) or "" for k in MEMORY_FIELDS if not k.endswith("_api_key")},
         **{k+"_hint":config.mask_secret(config.env.get(k.upper())) for k in MEMORY_FIELDS if k.endswith("_api_key")},
@@ -82,6 +84,10 @@ def get_settings():
         'sfx_volume': float(_value('sfx_volume', config.env.get('SFX_VOLUME','0.68'))),
         'memory_train_interval_min': _int_setting('memory_train_interval_min',15,5),
         "app_version": config.APP_VERSION,
+        "beta_telemetry_enabled": str(_value("beta_telemetry_enabled", config.env.get("BETA_TELEMETRY_ENABLED", "false"))).lower() not in {"0", "false", "no", "off"},
+        "beta_tester_id": beta_telemetry.get_or_create_tester_id(),
+        "beta_include_chat": str(_value("beta_include_chat", config.env.get("BETA_INCLUDE_CHAT", "true"))).lower() not in {"0", "false", "no", "off"},
+        "beta_include_logs": str(_value("beta_include_logs", config.env.get("BETA_INCLUDE_LOGS", "true"))).lower() not in {"0", "false", "no", "off"},
         "cloud_push_url": str(config.env.get("CLOUD_PUSH_URL") or "").strip(),
         "cloud_push_token_configured": bool(
             str(config.env.get("CLOUD_PUSH_TOKEN") or "").strip()
@@ -154,9 +160,14 @@ def _set_autostart(enabled):
     key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as key:
         if enabled:
-            command = (
-                f'"{config.ROOT / ".venv" / "Scripts" / "pythonw.exe"}" -m core.main'
-            )
+            executable = os.getenv("DONGCHEN_APP_EXEC")
+            if executable:
+                command = f'"{executable}"'
+            else:
+                pythonw = config.ROOT / ".venv" / "Scripts" / "pythonw.exe"
+                if not pythonw.is_file():
+                    return
+                command = f'"{pythonw}" -m core.main'
             winreg.SetValueEx(key, "DongchenAdvisor", 0, winreg.REG_SZ, command)
         else:
             try:
@@ -223,6 +234,7 @@ def patch_settings(body: dict):
         *INT_FIELDS,
         *BOOL_FIELDS,
         *TRAINING_FIELDS,
+        "beta_tester_id",
         "sysadmin_allowed_apps",
         "autostart_enabled",
     }
@@ -292,6 +304,11 @@ def patch_settings(body: dict):
             if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
                 raise HTTPException(422, f"{key} 数值无效")
             value = str(value)
+        elif key == "beta_tester_id":
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]{3,40}", value):
+                raise HTTPException(422, "beta_tester_id 无效")
+            db.put("beta_tester_id", value)
+            continue
         elif key in BOOL_FIELDS or key == "autostart_enabled":
             if not isinstance(value, bool):
                 raise HTTPException(422, f"{key} 必须为布尔值")

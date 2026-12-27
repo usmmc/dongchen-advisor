@@ -37,19 +37,20 @@ export function UpdateBanner({
   if (!cloudUpdate && !cloudPush) return null;
 
   const inDesktop = isDesktopApp();
+  const touchTarget = inDesktop ? undefined : { minHeight: 44, minWidth: 44 };
 
   return (
-    <aside className={styles.stack} aria-label="云端推送与版本更新通知">
+    <aside style={inDesktop ? undefined : {top:'calc(12px + env(safe-area-inset-top))',right:16,maxHeight:'85dvh',overflowY:'auto'}} className={styles.stack} aria-label="云端推送与版本更新通知">
       {cloudUpdate && (
         <section className={styles.card} role="status" aria-live="polite">
           <div className={styles.header}>
             <div className={styles.titleGroup}>
               <span className={styles.dot} aria-hidden="true" />
               <h3 className={styles.title}>东辰云端新版推送</h3>
-              <span className={styles.versionPill}>v{cloudUpdate.version}</span>
+              <span className={styles.versionPill}>{cloudUpdate.version === '新版本' ? '' : 'v'}{cloudUpdate.version}</span>
             </div>
             {!installing && (
-              <button
+              <button style={touchTarget}
                 type="button"
                 className={styles.closeBtn}
                 onClick={onDismissUpdate}
@@ -60,15 +61,16 @@ export function UpdateBanner({
             )}
           </div>
 
+          <span className={styles.versionPill}>{inDesktop ? '桌面端签名更新' : '移动端远程热更新'}</span>
           <p className={styles.body}>
-            {cloudUpdate.notes?.trim() ||
-              `检测到新版本 v${cloudUpdate.version}，无需手动拖放 DMG，支持一键签名校验并自动重启升级。`}
+            {cloudUpdate.notes?.trim() || !inDesktop && '刷新以加载云端最新界面。' ||
+              `检测到新版本 v${cloudUpdate.version}，无需手动覆盖安装包，支持一键签名校验并自动重启升级。`}
           </p>
 
           {installing && progress && (
             <div className={styles.progressWrap}>
               <div className={styles.progressRow}>
-                <span>{STAGE_LABEL[progress.stage]}</span>
+                <span>{inDesktop ? STAGE_LABEL[progress.stage] : ({downloading:'正在准备更新…', installing:'正在更新缓存…', restarting:'正在刷新界面…'})[progress.stage]}</span>
                 <span>{Math.min(100, Math.max(0, Math.round(progress.percent)))}%</span>
               </div>
               <div className={styles.progressTrack} aria-hidden="true">
@@ -90,7 +92,7 @@ export function UpdateBanner({
 
           <div className={styles.actions}>
             {!installing && (
-              <button
+              <button style={touchTarget}
                 type="button"
                 className={styles.btnGhost}
                 onClick={onDismissUpdate}
@@ -98,15 +100,15 @@ export function UpdateBanner({
                 稍后
               </button>
             )}
-            <button
+            <button style={touchTarget}
               type="button"
               className={styles.btnPrimary}
-              disabled={installing || !inDesktop}
+              disabled={installing}
               onClick={onInstallUpdate}
               title={
                 inDesktop
                   ? '下载签名包、校验并自动替换重启'
-                  : '请在 macOS 桌面程序内执行一键 OTA 升级'
+                  : '拉取最新云端版本并热刷新界面'
               }
             >
               <RefreshIcon size={13} />
@@ -115,7 +117,7 @@ export function UpdateBanner({
                   ? '更新进行中…'
                   : inDesktop
                     ? '一键更新并重启'
-                    : '仅桌面版支持热替换'}
+                    : '一键热更新并刷新'}
               </span>
             </button>
           </div>
@@ -132,7 +134,7 @@ export function UpdateBanner({
               />
               <h3 className={styles.title}>{cloudPush.title || '云端消息推送'}</h3>
             </div>
-            <button
+            <button style={touchTarget}
               type="button"
               className={styles.closeBtn}
               onClick={onDismissPush}
@@ -143,7 +145,7 @@ export function UpdateBanner({
           </div>
           <p className={styles.body}>{cloudPush.message}</p>
           <div className={styles.actions}>
-            <button
+            <button style={touchTarget}
               type="button"
               className={styles.btnGhost}
               onClick={onDismissPush}

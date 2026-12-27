@@ -1,3 +1,4 @@
+import { MobileHud } from './MobileHud';
 import {
   type FormEvent,
   useCallback,
@@ -275,6 +276,8 @@ export function DailyHud({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const isMobileView = viewport.width < 768 || new URLSearchParams(window.location.search).get('view') === 'mobile';
+  const [mobileChat, setMobileChat] = useState(false);
   const layout: ArcLayoutMetrics = useMemo(
     () => computeArcLayout(viewport.width, viewport.height),
     [viewport.height, viewport.width]
@@ -292,6 +295,12 @@ export function DailyHud({
   const [bootSingularityPending, setBootSingularityPending] = useState(
     () => !prefersReducedMotion()
   );
+  useEffect(() => {
+    if (isMobileView && bootRitualActive) {
+      setBootRitualActive(false);
+      setBootSingularityPending(false);
+    }
+  }, [isMobileView, bootRitualActive]);
   const [bootReplayNonce, setBootReplayNonce] = useState(0);
   const [subtitleBusy, setSubtitleBusy] = useState(false);
   const [subtitle, setSubtitle] = useState<string>(() => {
@@ -1478,6 +1487,37 @@ export function DailyHud({
   const coupledTx = (coupledActiveCx - layout.stageSize * 0.5).toFixed(1);
   const coupledTy = (coupledActiveCy - layout.stageSize * 0.5).toFixed(1);
 
+  if (isMobileView) {
+    const replay = () => {
+      briefingSessionRef.current += 1;
+      blockedBriefingLineRef.current = null;
+      stopAudioRef.current();
+      lastBroadcastKeyRef.current = null;
+      onReplayBriefing();
+    };
+    return <>
+      <MobileHud viewport={viewport} state={assistantState} subtitle={subtitle} clock={clock} weather={weatherBadgeText}
+        connected={wsStatus==='connected'} muted={isMuted} toggleMute={onToggleMute} replay={replay}
+        globeTap={()=>{
+          if (audioPlayer.isPlaying || assistantState==='speaking') {
+            briefingSessionRef.current += 1;
+            stopAudioRef.current();
+            setAssistantState('idle');
+          } else if (audioPlayer.needsWake) void handleWakeDongchen();
+          else replay();
+        }}
+        messages={messages} demo={demoMode} notice={activeNotice?.message} chat={mobileChat} setChat={setMobileChat}
+        tab={panelExiting || activeExpandedTab==='silent' ? null : activeExpandedTab}
+        open={tab=>tab==='settings' ? (!isSettingsDrawerActive && togglePanel('settings','top')) : openDrawerTab(tab,'top')}
+        back={()=>{closePanelSmoothly();setMobileChat(false);closeCommandBar();}}
+        memoryKey={memoryRefreshKey+externalMemoryRefreshKey} healthKey={healthRefreshKey} health={health} task={latestTaskProgress}
+        settings={{demoMode,onSettingsSaved:onRetryBootLoad,onAuditionVoice:text=>audioPlayer.auditionVoice(text,isMuted),onReplayBootRitual:triggerBootRitualReplay}}
+        inputRef={inputRef} draft={inputText} edit={setInputText} typing={commandBarOpen} type={openCommandBar} closeInput={closeCommandBar}
+        send={value=>{if(value.trim()){setMobileChat(true);closeCommandBar();void submitPrompt(value);}}}
+        start={startVoiceHold} finish={demoMode ? ()=>{finishVoiceHold(); openCommandBar();} : voiceRecorder.stopRecording} holding={isHoldingVoice}/>
+      {activeReminder && !activeReminder.silent && <ReminderToast reminder={activeReminder} onAction={handleReminderAction} onDismiss={onDismissReminder}/>}
+    </>;
+  }
   const showGlobeWakePrompt =
     !isMuted &&
     (audioPlayer.needsWake || (!audioPlayer.audioUnlocked && !wakePromptDismissed));

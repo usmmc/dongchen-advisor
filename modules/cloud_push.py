@@ -2,7 +2,10 @@
 
 import asyncio
 import json
+import os
+import platform
 import re
+import sys
 from collections import deque
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -10,6 +13,25 @@ from uuid import uuid4
 import httpx
 
 from core import config
+
+
+def current_updater_platform() -> str:
+    override = os.getenv("DONGCHEN_UPDATER_PLATFORM", "").strip()
+    if override:
+        return override
+    os_name = {
+        "win32": "windows",
+        "darwin": "darwin",
+        "linux": "linux",
+    }.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    arch = {
+        "arm64": "aarch64",
+        "aarch64": "aarch64",
+        "amd64": "x86_64",
+        "x86_64": "x86_64",
+    }.get(machine, machine)
+    return f"{os_name}-{arch}"
 
 
 def semver_key(version: str) -> tuple:
@@ -216,6 +238,7 @@ class CloudPushClient:
 
     async def check_update(self, manifest_url: str | None = None, client=None) -> dict:
         url = manifest_url or resolve_manifest_url()
+        target_key = current_updater_platform()
         result = {
             "ok": False,
             "has_update": False,
@@ -224,6 +247,7 @@ class CloudPushClient:
             "notes": "",
             "pub_date": None,
             "manifest_url": url,
+            "platform": target_key,
             "platform_url": None,
             "signature_present": False,
             "error": None,
@@ -242,15 +266,28 @@ class CloudPushClient:
             data = response.json()
             version = data["version"].strip()
             semver_key(version)
-            platform = data.get("platforms", {}).get("darwin-aarch64", {})
+            platforms = data.get("platforms", {})
+            platform_entry = platforms.get(target_key)
+            if platform_entry is None:
+                os_prefix = target_key.partition("-")[0] + "-"
+                platform_entry = next(
+                    (
+                        entry
+                        for key, entry in platforms.items()
+                        if key.startswith(os_prefix) and isinstance(entry, dict)
+                    ),
+                    {},
+                )
+            if not isinstance(platform_entry, dict):
+                platform_entry = {}
             result.update(
                 ok=True,
                 latest_version=version,
                 has_update=is_newer_version(version, config.APP_VERSION),
                 notes=data.get("notes") or "",
                 pub_date=data.get("pub_date"),
-                platform_url=platform.get("url"),
-                signature_present=bool(platform.get("signature")),
+                platform_url=platform_entry.get("url"),
+                signature_present=bool(platform_entry.get("signature")),
             )
         except httpx.HTTPStatusError as exc:
             result["error"] = f"更新清单请求失败 (HTTP {exc.response.status_code})"

@@ -6,6 +6,8 @@ import json
 import os
 import re
 import shutil
+import tempfile
+import zipfile
 from collections import deque
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -15,10 +17,12 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Last-Event-ID"])
 SAFE_NAME = re.compile(r"[A-Za-z0-9._-]{1,180}")
 
 
@@ -40,7 +44,7 @@ def now():
 async def authorize(request: Request, call_next):
     path = request.url.path
     admin = path.startswith("/api/admin/")
-    if admin or path.startswith(("/updates/", "/api/push/stream")):
+    if admin or path.startswith(("/updates/", "/api/push/stream", "/api/beta/")):
         token = os.getenv(
             "CLOUD_ADMIN_TOKEN" if admin else "CLOUD_CLIENT_TOKEN", ""
         ).strip()
@@ -143,6 +147,43 @@ def latest(request: Request):
     return result
 
 
+@app.get("/updates/mobile/latest.json")
+def mobile_latest(request: Request):
+    result = manifest()
+    entry = (result.get("platforms") or {}).get("mobile-web")
+    if not entry:
+        raise HTTPException(404, "尚未发布移动端版本")
+    return {"version": result.get("version"), "notes": result.get("notes", ""), "pub_date": result.get("pub_date"), "platform": "mobile-web", "available": True, "web_url": entry.get("web_url") or f"{base_url(request)}/mobile/", "artifact_url": entry.get("url")}
+
+
+def _mobile_path(asset_path):
+    root = (data_dir() / "mobile_web").resolve()
+    candidate = (root / asset_path).resolve()
+    if candidate != root and root not in candidate.parents:
+        raise HTTPException(400, "无效路径")
+    return root, candidate
+
+
+@app.get("/mobile")
+@app.get("/mobile/")
+@app.get("/mobile/{asset_path:path}")
+def mobile(asset_path: str = ""):
+    root, path = _mobile_path(asset_path)
+    if path.is_symlink():
+        raise HTTPException(404, "文件不存在")
+    if not path.is_file():
+        path = root / "index.html"
+    if not path.is_file():
+        raise HTTPException(404, "移动端尚未发布")
+    headers = {}
+    name = path.name
+    if name in {"index.html", "sw.js", "manifest.webmanifest"}:
+        headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    elif "assets" in path.relative_to(root).parts:
+        headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return FileResponse(path, headers=headers)
+
+
 @app.get("/updates/artifacts/{filename}")
 def artifact(filename: str):
     if not SAFE_NAME.fullmatch(filename) or filename in {".", ".."}:
@@ -151,6 +192,98 @@ def artifact(filename: str):
     if path.is_symlink() or not path.is_file():
         raise HTTPException(404, "文件不存在")
     return FileResponse(path, filename=filename)
+
+
+def _safe_tester(value):
+    value = str(value or "unknown")
+    return value if SAFE_NAME.fullmatch(value) else "unknown"
+
+
+@app.post("/api/beta/telemetry")
+async def receive_telemetry(request: Request):
+    raw = await request.body()
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(413, "请求体过大")
+    try:
+        body = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "JSON 无效") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "请求必须为对象")
+    received = now()
+    client = body.get("client") or {}
+    submission_id = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:8]}"
+    record = dict(body, submission_id=submission_id, received_at=received)
+    root = data_dir() / "telemetry"
+    root.mkdir(parents=True, exist_ok=True)
+    with atomic_file(root / f"{submission_id}.json") as out:
+        out.write(json.dumps(record, ensure_ascii=False).encode())
+    summary = {"submission_id": submission_id, "received_at": received, "tester_id": _safe_tester(client.get("tester_id")), "app_version": str(client.get("app_version") or ""), "platform": str(client.get("platform") or ""), "counts": body.get("counts") or {}, "bytes": len(raw)}
+    with (root / "index.jsonl").open("a", encoding="utf8") as out:
+        out.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    return {"ok": True, "submission_id": submission_id, "received_at": received, "bytes": len(raw), "counts": body.get("counts") or {}}
+
+
+def _telemetry_index():
+    path = data_dir() / "telemetry" / "index.jsonl"
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+@app.get("/api/admin/telemetry")
+def telemetry_list(limit: int = 100, tester_id: str | None = None):
+    rows = [row for row in reversed(_telemetry_index()) if not tester_id or row.get("tester_id") == tester_id]
+    return {"total": len(rows), "items": rows[:max(1, min(limit, 1000))]}
+
+
+@app.get("/api/admin/telemetry/export/merged")
+def telemetry_merged_early(request: Request, format: str = "jsonl", kind: str = "all", since: str | None = None, tester_id: str | None = None):
+    return telemetry_merged(request, format, kind, since, tester_id)
+
+
+@app.get("/api/admin/telemetry/{submission_id}")
+def telemetry_detail(submission_id: str):
+    if not SAFE_NAME.fullmatch(submission_id):
+        raise HTTPException(400, "无效 submission_id")
+    path = data_dir() / "telemetry" / f"{submission_id}.json"
+    if not path.is_file():
+        raise HTTPException(404, "提交不存在")
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+def telemetry_merged(request: Request, format: str = "jsonl", kind: str = "all", since: str | None = None, tester_id: str | None = None):
+    records = []
+    for summary in _telemetry_index():
+        if tester_id and summary.get("tester_id") != tester_id:
+            continue
+        if since and str(summary.get("received_at", "")) < since:
+            continue
+        path = data_dir() / "telemetry" / f"{summary.get('submission_id')}.json"
+        if not path.is_file():
+            continue
+        try:
+            body = json.loads(path.read_text(encoding="utf8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        td = body.get("training_data") or {}
+        for name in ("recall_episodes", "dialogue_samples", "training_runs", "diagnostic_issues"):
+            if kind != "all" and kind != name:
+                continue
+            for item in td.get(name) or []:
+                records.append(dict(item, _kind=name, _tester_id=summary.get("tester_id"), _submission_id=summary.get("submission_id"), _app_version=summary.get("app_version"), _received_at=summary.get("received_at")))
+    if format == "json":
+        return {"exported_at": now(), "submissions_count": len(_telemetry_index()), "record_count": len(records), "records": records}
+    if format != "jsonl":
+        raise HTTPException(400, "format 无效")
+    payload = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in records)
+    return Response(payload, media_type="application/x-ndjson", headers={"Content-Disposition": 'attachment; filename="dongchen-beta-merged.jsonl"'})
 
 
 @contextmanager
@@ -167,7 +300,12 @@ def atomic_file(path):
 
 def save_release(source, metadata, platform, entry):
     root = data_dir()
-    platforms = manifest().get("platforms", {})
+    existing = manifest()
+    platforms = (
+        dict(existing.get("platforms", {}))
+        if existing.get("version") == metadata.get("version")
+        else {}
+    )
     platforms[platform] = entry
     with atomic_file(root / "releases" / entry["artifact"]) as out:
         shutil.copyfileobj(source, out, length=1024 * 1024)
@@ -182,7 +320,7 @@ async def release(
     request: Request,
     file: UploadFile,
     version: str = Form(..., pattern=r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$"),
-    signature: str = Form(...),
+    signature: str = Form(""),
     notes: str = Form(""),
     platform: str = Form("darwin-aarch64", pattern=r"^[a-z0-9_-]{3,40}$"),
     mandatory: bool = Form(False),
@@ -190,13 +328,23 @@ async def release(
     suffix = next(
         (
             ext
-            for ext in (".app.tar.gz", ".tar.gz", ".dmg")
+            for ext in (
+                ".app.tar.gz",
+                ".nsis.zip",
+                ".msi.zip",
+                ".tar.gz",
+                ".dmg",
+                ".exe",
+                ".msi", ".zip",
+            )
             if (file.filename or "").endswith(ext)
         ),
         ".app.tar.gz",
     )
     filename = f"Dongchen-Advisor-{version}-{platform}{suffix}"
-    if not signature.strip() or not SAFE_NAME.fullmatch(filename):
+    if platform != "mobile-web" and not signature.strip():
+        raise HTTPException(422, "签名为空")
+    if not SAFE_NAME.fullmatch(filename):
         raise HTTPException(422, "签名为空或文件名过长")
     base = base_url(request)
     manifest_url = f"{base}/updates/latest.json"
@@ -208,10 +356,43 @@ async def release(
     async with broker.lock:
         metadata = {"version": version, "notes": notes, "pub_date": now()}
         await asyncio.to_thread(save_release, file.file, metadata, platform, entry)
+        if platform == "mobile-web" and (file.filename or "").endswith(".zip"):
+            release_path = data_dir() / "releases" / filename
+            with tempfile.TemporaryDirectory(dir=data_dir()) as temp_name:
+                temp_root = Path(temp_name)
+                try:
+                    with zipfile.ZipFile(release_path) as archive:
+                        for member in archive.infolist():
+                            target = (temp_root / member.filename).resolve()
+                            if member.filename.startswith(("/", "\\")) or (temp_root not in target.parents and target != temp_root):
+                                raise HTTPException(400, "ZIP 路径无效")
+                            if member.external_attr >> 16 & 0o170000 == 0o120000:
+                                raise HTTPException(400, "ZIP 符号链接不允许")
+                        archive.extractall(temp_root)
+                except zipfile.BadZipFile as exc:
+                    raise HTTPException(400, "ZIP 无效") from exc
+                extracted = temp_root / "dist"
+                if not extracted.is_dir():
+                    extracted = temp_root
+                mobile_root = data_dir() / "mobile_web"
+                backup = data_dir() / "mobile_web.previous"
+                if mobile_root.exists():
+                    shutil.rmtree(backup, ignore_errors=True)
+                    os.replace(mobile_root, backup)
+                os.replace(extracted, mobile_root)
+                shutil.rmtree(backup, ignore_errors=True)
+            entry["signature"] = entry["signature"] or f"sha256:{__import__('hashlib').sha256(release_path.read_bytes()).hexdigest()}"
+            entry["web_url"] = f"{base}/mobile/"
+            with atomic_file(data_dir() / "latest.json") as out:
+                existing = manifest()
+                platforms = dict(existing.get("platforms", {}))
+                platforms[platform] = entry
+                out.write(json.dumps(dict(metadata, platforms=platforms), ensure_ascii=False).encode())
         count = await broker.publish(
             "release_available",
             dict(
-                metadata, id=uuid4().hex, manifest_url=manifest_url, mandatory=mandatory
+                metadata, id=uuid4().hex, manifest_url=manifest_url, mandatory=mandatory,
+                platform=platform, mobile_url=entry.get("web_url")
             ),
         )
     return {

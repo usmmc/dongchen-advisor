@@ -2,6 +2,7 @@
 import asyncio
 import os
 import shutil
+import sys
 import uuid
 from pathlib import Path
 
@@ -29,6 +30,54 @@ APP_PREFIXES = {
     "chrome": "chrome",
     "wechat": "wechat",
 }
+
+
+def _resolve_windows_app(name: str) -> str | None:
+    if sys.platform != "win32":
+        return None
+
+    program_files = os.getenv("ProgramFiles", r"C:\Program Files")
+    program_files_x86 = os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    local_app_data = os.getenv(
+        "LOCALAPPDATA", str(Path.home() / "AppData" / "Local")
+    )
+    windows_dir = os.getenv("WINDIR", r"C:\Windows")
+    candidates = {
+        "calculator": [Path(windows_dir) / "System32" / "calc.exe"],
+        "edge": [
+            Path(program_files_x86)
+            / "Microsoft"
+            / "Edge"
+            / "Application"
+            / "msedge.exe"
+        ],
+        "chrome": [
+            Path(program_files)
+            / "Google"
+            / "Chrome"
+            / "Application"
+            / "chrome.exe"
+        ],
+        "code": [
+            Path(local_app_data)
+            / "Programs"
+            / "Microsoft VS Code"
+            / "Code.exe"
+        ],
+        "wechat": [
+            Path(program_files)
+            / "Tencent"
+            / "WeChat"
+            / "WeChat.exe",
+            Path(program_files_x86)
+            / "Tencent"
+            / "WeChat"
+            / "WeChat.exe",
+        ],
+    }.get(name, ())
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
 BLOCKED = {
     Path(os.environ.get(name, fallback)).resolve()
     for name, fallback in (
@@ -73,6 +122,8 @@ async def app_action(name: str, action: str, confirmed: bool = False):
         raise HTTPException(409, "停止应用需要 confirmed=true")
     if action == "start":
         executable = shutil.which(APP_PREFIXES[name])
+        if not executable:
+            executable = _resolve_windows_app(name)
         if not executable:
             raise HTTPException(503, "应用未安装或不可执行")
         await asyncio.create_subprocess_exec(executable)

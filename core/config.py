@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 
-APP_VERSION = os.getenv("DONGCHEN_APP_VERSION", "0.5.1").strip() or "0.5.1"
+APP_VERSION = os.getenv("DONGCHEN_APP_VERSION", "0.5.2").strip() or "0.5.2"
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = (
     Path(os.environ["DONGCHEN_DATA_DIR"]).expanduser()
@@ -43,6 +43,10 @@ ALLOWED_ENV_KEYS = {
     "AMAP_API_KEY",
     "QWEATHER_HOST",
     "QWEATHER_KEY",
+    "BETA_TELEMETRY_ENABLED",
+    "BETA_TESTER_ID",
+    "BETA_INCLUDE_CHAT",
+    "BETA_INCLUDE_LOGS",
 }
 env = {}
 _env_lock = Lock()
@@ -177,6 +181,10 @@ SETTING_KEYS = {
     "PROACTIVE_VOICE_ENABLED": "proactive_voice_enabled",
     "PROACTIVE_WILLINGNESS_THRESHOLD": "proactive_willingness_threshold",
     "SLEEP_CONSOLIDATE_TIME": "sleep_consolidate_time",
+    "BETA_TELEMETRY_ENABLED": "beta_telemetry_enabled",
+    "BETA_TESTER_ID": "beta_tester_id",
+    "BETA_INCLUDE_CHAT": "beta_include_chat",
+    "BETA_INCLUDE_LOGS": "beta_include_logs",
 }
 
 DEFAULT_MINIMAX_CHAT_URL = "https://api.minimaxi.com/v1/text/chatcompletion_v2"

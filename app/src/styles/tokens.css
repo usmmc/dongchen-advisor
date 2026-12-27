@@ -8,8 +8,8 @@
 
 :root {
   /* 全新字体栈（零外部 CDN，全本机字体直出） */
-  --font-display: "Noto Serif", "Songti SC", "STSong", "FangSong", "Noto Sans SC", Georgia, serif;
-  --font-sans: "Noto Sans SC", "DengXian", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --font-display: "Noto Serif", "Songti SC", "STSong", "FangSong", "SimSun", "Noto Sans SC", Georgia, serif;
+  --font-sans: "Noto Sans SC", "DengXian", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
   --font-mono: "Bahnschrift", "Cascadia Mono", "Consolas", ui-monospace, Menlo, monospace;
 
   /* 间距标尺（Skill suggestion: 4/8/12/16/20/24/32px） */

@@ -1,3 +1,4 @@
+import { applyMobileHotUpdate, checkMobileRemoteUpdate, mobileCloudBase, newerMobileVersion, registerPwaServiceWorker, subscribeMobilePushStream } from './lib/pwaUpdater';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DailyHud } from './components/DailyHud';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -5,7 +6,7 @@ import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { soundEngine } from './lib/soundEngine';
 import { createMockBriefing, createMockHealth } from './mock/demoData';
 import {
-  checkCloudUpdate,
+  checkCloudUpdate, getWsEventsUrl,
   fetchMemoryForest,
   fetchSettings,
   fetchSystemHealth,
@@ -103,10 +104,17 @@ export function App() {
     }
   }, []);
 
+  const [cloudBase, setCloudBase] = useState(() => isDesktopApp() ? '' : mobileCloudBase());
+  const cloudToken = cloudBase && sessionStorage.getItem('dongchen_token_base') === cloudBase
+    ? sessionStorage.getItem('dongchen_cloud_token') : null;
+  const backendConnected = wsStatus === 'connected';
+  const [pushEnabled, setPushEnabled] = useState(true);
   const runSilentUpdateCheck = useCallback(async (manual = false) => {
-    if (demoMode) return;
+    if (demoMode && !manual) return;
     try {
-      const res = await checkCloudUpdate();
+      const mobile = () => checkMobileRemoteUpdate(cloudBase, cloudToken || undefined);
+      const res = isDesktopApp() ? await checkCloudUpdate()
+        : cloudBase || manual ? await mobile() : await checkCloudUpdate().catch(mobile);
       if (res.ok && res.has_update && res.latest_version) {
         setUpdateError(null);
         setCloudUpdate({
@@ -115,7 +123,7 @@ export function App() {
           has_update: true,
           notes: res.notes,
           pub_date: res.pub_date,
-          manifest_url: res.manifest_url
+          manifest_url: 'manifest_url' in res ? res.manifest_url : res.web_url
         });
       } else if (manual) {
         setCloudPush({
@@ -138,7 +146,35 @@ export function App() {
         });
       }
     }
-  }, [demoMode]);
+  }, [demoMode, cloudBase, cloudToken]);
+
+  useEffect(() => {
+    if (isDesktopApp()) return;
+    let active = true;
+    let cleanup: (() => void) | undefined;
+    void registerPwaServiceWorker(() => {
+      if (active) setCloudUpdate(old => old ?? {version:'新版本', notes:'界面资源已更新，刷新即可使用。', manifest_url:''});
+    }).then(fn => { if (active) cleanup = fn; else fn?.(); }).catch(() => {});
+    return () => { active = false; cleanup?.(); };
+  }, []);
+
+  useEffect(() => {
+    if (isDesktopApp()) return;
+    const check = () => void runSilentUpdateCheck(true);
+    window.addEventListener('dongchen-check-mobile', check);
+    void runSilentUpdateCheck();
+    return () => window.removeEventListener('dongchen-check-mobile', check);
+  }, [runSilentUpdateCheck]);
+
+  useEffect(() => {
+    if (isDesktopApp() || demoMode || !pushEnabled || !cloudBase || backendConnected) return;
+    return subscribeMobilePushStream(cloudBase, cloudToken, {
+      onRelease: event => {
+        if (newerMobileVersion(event.version)) { setUpdateError(null); setCloudUpdate(event); }
+      },
+      onPush: event => { setCloudPush(event); setExternalSubtitle(event.message); }
+    });
+  }, [cloudBase, cloudToken, demoMode, pushEnabled, backendConnected]);
 
   const loadBootData = useCallback(async () => {
     if (isLoadingBootRef.current) return;
@@ -154,6 +190,10 @@ export function App() {
         fetchSettings().catch(() => null)
       ]);
       if (savedSettings) {
+        if (!isDesktopApp()) {
+          setCloudBase(savedSettings.cloud_push_url || mobileCloudBase());
+          setPushEnabled(savedSettings.cloud_push_enabled ?? true);
+        }
         soundEngine.setPreferences({
           enabled: savedSettings.sfx_enabled,
           volume: savedSettings.sfx_volume,
@@ -175,7 +215,7 @@ export function App() {
       setBootLoading(false);
 
       // 首次启动加载完成后延迟 4 秒静默检查一次云端更新（不打扰开机播报）
-      if (!demoMode && !autoCheckedUpdateRef.current) {
+      if (isDesktopApp() && !demoMode && !autoCheckedUpdateRef.current) {
         autoCheckedUpdateRef.current = true;
         window.setTimeout(() => {
           void runSilentUpdateCheck(false);
@@ -263,6 +303,7 @@ export function App() {
       },
       onCloudUpdate: (event) => {
         setUpdateError(null);
+        if (!isDesktopApp() && !newerMobileVersion(event.version)) return;
         setCloudUpdate(event);
         setExternalSubtitle(
           `先生，云端推送了新版本 v${event.version}，点击右上角即可一键升级重启。`
@@ -293,7 +334,7 @@ export function App() {
           soundEngine.play('training_done');
         }
       }
-    });
+    }, getWsEventsUrl());
 
     socket.connect();
     return () => {
@@ -359,6 +400,13 @@ export function App() {
     setUpdateError(null);
     setUpdateProgress({ stage: 'downloading', percent: 5 });
     try {
+      if (!isDesktopApp()) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        setUpdateProgress({stage:'installing', percent:60});
+        await new Promise(resolve => setTimeout(resolve, 250));
+        await applyMobileHotUpdate(() => setUpdateProgress({stage:'restarting', percent:100}));
+        return;
+      }
       const res = await installDesktopUpdate(cloudUpdate?.manifest_url);
       if (!res.installed) {
         setUpdateInstalling(false);

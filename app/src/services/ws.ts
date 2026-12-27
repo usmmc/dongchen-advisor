@@ -10,7 +10,7 @@ import type {
   WsConnectionStatus,
   WsEventEnvelope
 } from '../types/dongchen';
-import { WS_EVENTS_URL } from './api';
+
 
 export interface DongchenSocketHandlers {
   onStatusChange?: (status: WsConnectionStatus) => void;
@@ -37,7 +37,7 @@ export class DongchenEventSocket {
   private readonly handlers: DongchenSocketHandlers;
   private readonly url: string;
 
-  constructor(handlers: DongchenSocketHandlers, url = WS_EVENTS_URL) {
+  constructor(handlers: DongchenSocketHandlers, url: string) {
     this.handlers = handlers;
     this.url = url;
   }

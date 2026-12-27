@@ -17,6 +17,8 @@ import type {
   AssociationTraceItem,
   ChatCardItem,
   ChatResponse,
+  BetaTelemetryStatus,
+  BetaTelemetrySubmitResponse,
   CloudPushEvent,
   CloudStatusResponse,
   CloudUpdateCheckResponse,
@@ -75,10 +77,23 @@ import type {
   WebSourceItem
 } from '../types/dongchen';
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://127.0.0.1:18765';
-export const WS_EVENTS_URL =
-  import.meta.env.VITE_WS_EVENTS_URL || 'ws://127.0.0.1:18765/ws/events';
+export function getApiBaseUrl() {
+  return (localStorage.getItem('dongchen_api_base') || import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:18765').replace(/\/+$/, '');
+}
+export function setCustomApiBaseUrl(url: string) {
+  if (!url.trim()) return localStorage.removeItem('dongchen_api_base');
+  const parsed = new URL(url.trim());
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash || parsed.username || parsed.password) throw new Error('请输入有效的 HTTP(S) 地址');
+  localStorage.setItem('dongchen_api_base', parsed.href.replace(/\/+$/, ''));
+}
+export function getWsEventsUrl() {
+  if (!localStorage.getItem('dongchen_api_base') && import.meta.env.VITE_WS_EVENTS_URL) {
+    return String(import.meta.env.VITE_WS_EVENTS_URL);
+  }
+  return getApiBaseUrl().replace(/^http/, 'ws') + '/ws/events';
+}
+export const API_BASE_URL = getApiBaseUrl();
+export const WS_EVENTS_URL = getWsEventsUrl();
 
 export function isDemoMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -88,7 +103,7 @@ export function isDemoMode(): boolean {
 export function resolveAudioUrl(path: string | null): string | null {
   if (!path) return null;
   if (/^https?:\/\//i.test(path)) return path;
-  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${getApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -96,7 +111,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, init);
+  const res = await fetch(`${getApiBaseUrl()}${path}`, init);
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
@@ -387,7 +402,7 @@ export async function uploadVoiceAsr(
   const form = new FormData();
   form.append('audio', blob, filename);
 
-  const res = await fetch(`${API_BASE_URL}/api/voice/asr`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/voice/asr`, {
     method: 'POST',
     body: form
   });
@@ -1698,7 +1713,7 @@ export async function requestVisualSceneImage(
     body: JSON.stringify({ prompt })
   });
   if (res.ok && res.image_url && !/^https?:\/\//i.test(res.image_url)) {
-    res.image_url = `${API_BASE_URL}${res.image_url.startsWith('/') ? res.image_url : `/${res.image_url}`}`;
+    res.image_url = `${getApiBaseUrl()}${res.image_url.startsWith('/') ? res.image_url : `/${res.image_url}`}`;
   }
   return res;
 }
@@ -2183,4 +2198,39 @@ export async function fetchMemoryDiagnostics(limit = 30): Promise<MemoryDiagnost
     MemoryDiagnosticIssue[] | { issues?: MemoryDiagnosticIssue[]; count?: number }
   >(`/api/memory/diagnostics?limit=${encodeURIComponent(String(limit))}`);
   return Array.isArray(raw) ? raw : Array.isArray(raw.issues) ? raw.issues : [];
+}
+
+type BetaOptions = { includeChat?: boolean; includeLogs?: boolean };
+let demoSubmission: BetaTelemetrySubmitResponse | undefined;
+export async function fetchBetaTelemetryStatus(): Promise<BetaTelemetryStatus> {
+  if (!isDemoMode()) return fetchJson('/api/beta/status');
+  const s = await fetchSettings();
+  return {
+    enabled: s.beta_telemetry_enabled ?? false, tester_id: s.beta_tester_id || 'demo-052',
+    include_chat: s.beta_include_chat ?? false, include_logs: s.beta_include_logs ?? false,
+    cloud_configured: true, cloud_endpoint: 'demo://cloud', last_error: null,
+    last_submitted_at: demoSubmission?.received_at ?? null, last_submission_id: demoSubmission?.submission_id ?? null,
+    counts: { recall_episodes: 32, training_runs: 4, diagnostic_issues: 1, learned_weights: 12, dialogue_samples: 8, log_lines: 96 }
+  };
+}
+export async function exportBetaTelemetryBundle(opts: BetaOptions = {}): Promise<Record<string, unknown>> {
+  const query = new URLSearchParams({ download: 'true' });
+  if (opts.includeChat !== undefined) query.set('include_chat', String(opts.includeChat));
+  if (opts.includeLogs !== undefined) query.set('include_logs', String(opts.includeLogs));
+  if (!isDemoMode()) return fetchJson('/api/beta/export?' + query);
+  const s = await fetchBetaTelemetryStatus();
+  const chat = opts.includeChat ?? s.include_chat;
+  const logs = opts.includeLogs ?? s.include_logs;
+  return { tester_id: s.tester_id, counts: {...s.counts, dialogue_samples: chat ? 8 : 0, log_lines: logs ? 96 : 0},
+    training_runs: Array.from({length:4}, (_,i) => ({run:i+1, episodes:8})),
+    dialogue_samples: chat ? Array(8).fill('今日简报') : [], logs: logs ? Array(96).fill('INFO sync complete') : [] };
+}
+export async function submitBetaTelemetry(opts: BetaOptions & {note?: string} = {}): Promise<BetaTelemetrySubmitResponse> {
+  if (!isDemoMode()) return fetchJson('/api/beta/submit', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({include_chat: opts.includeChat, include_logs: opts.includeLogs, note: opts.note})
+  });
+  const bundle = await exportBetaTelemetryBundle(opts);
+  return demoSubmission = { ok:true, submission_id:`demo-${Date.now()}`, received_at:new Date().toISOString(),
+    endpoint:'demo://cloud', bytes_sent:new Blob([JSON.stringify(bundle)]).size, counts:bundle.counts as Record<string,number>, error:null };
 }

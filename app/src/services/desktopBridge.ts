@@ -5,6 +5,8 @@ import type {
 
 export interface DesktopAppInfo {
   platform: string;
+  arch?: string;
+  updater_target?: string;
   version: string;
   data_dir: string;
   log_file: string;
@@ -76,7 +78,7 @@ export async function checkDesktopUpdate(
 ): Promise<DesktopUpdateCheckResult> {
   const api = getTauri();
   if (!api?.core?.invoke) {
-    throw new Error('仅在 macOS 桌面程序中支持一键检查原生签名更新。');
+    throw new Error('仅在桌面程序（macOS / Windows）中支持一键检查原生签名更新。');
   }
   return api.core.invoke<DesktopUpdateCheckResult>('check_app_update', {
     manifestUrl: manifestUrl || null,
@@ -89,7 +91,7 @@ export async function installDesktopUpdate(
 ): Promise<{ installed: boolean; version?: string; reason?: string }> {
   const api = getTauri();
   if (!api?.core?.invoke) {
-    throw new Error('仅在 macOS 桌面程序中支持一键自动替换并重启更新。');
+    throw new Error('仅在桌面程序（macOS / Windows）中支持一键自动替换并重启更新。');
   }
   return api.core.invoke<{
     installed: boolean;

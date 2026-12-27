@@ -33,15 +33,85 @@ struct AppFlags {
     quitting: AtomicBool,
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn fallback_dir(home: &Path) -> PathBuf {
     home.join("Library/Application Support/com.dongchen.advisor")
 }
 
+fn current_platform_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+}
+
+fn updater_target_key() -> String {
+    let arch = match env::consts::ARCH {
+        "aarch64" => "aarch64",
+        "x86_64" => "x86_64",
+        other => other,
+    };
+    let os = if cfg!(target_os = "macos") {
+        "darwin"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    };
+    format!("{os}-{arch}")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn fallback_dir_for_windows(appdata: &Path) -> PathBuf {
+    appdata.join("com.dongchen.advisor")
+}
+
 fn resolve_data_dir(app: &AppHandle) -> PathBuf {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| fallback_dir(Path::new(&env::var_os("HOME").expect("missing HOME"))));
+    let dir = app.path().app_data_dir().unwrap_or_else(|_| {
+        #[cfg(target_os = "windows")]
+        {
+            let appdata = env::var_os("APPDATA")
+                .filter(|value| !value.is_empty())
+                .or_else(|| env::var_os("LOCALAPPDATA").filter(|value| !value.is_empty()))
+                .or_else(|| {
+                    env::var_os("USERPROFILE")
+                        .filter(|value| !value.is_empty())
+                        .map(|profile| {
+                            PathBuf::from(profile)
+                                .join("AppData")
+                                .join("Roaming")
+                                .into_os_string()
+                        })
+                })
+                .map(PathBuf::from)
+                .unwrap_or_else(|| env::temp_dir().join("Dongchen Advisor"));
+            fallback_dir_for_windows(&appdata)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            match env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+            {
+                Some(home) => {
+                    #[cfg(target_os = "macos")]
+                    {
+                        fallback_dir(&home)
+                    }
+                    #[cfg(all(unix, not(target_os = "macos")))]
+                    {
+                        home.join(".local")
+                            .join("share")
+                            .join("com.dongchen.advisor")
+                    }
+                }
+                None => env::temp_dir().join("com.dongchen.advisor"),
+            }
+        }
+    });
     fs::create_dir_all(dir.join("logs")).expect("cannot create application logs directory");
     dir
 }
@@ -88,18 +158,48 @@ fn spawn_backend(data_dir: &Path, log_file: &Path) -> Option<Child> {
     let exe = env::current_exe().ok()?;
     let bin = exe.parent()?;
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
-    let mut python = Command::new(repo.join(".venv/bin/python"));
-    python.current_dir(repo).args(["-m", "core.backend_entry"]);
     let mut log = OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_file)
         .ok()?;
-    for mut cmd in [
-        Command::new(bin.join("dongchen-backend")),
-        Command::new(bin.join("dongchen-backend-aarch64-apple-darwin")),
-        python,
-    ] {
+    #[cfg(target_os = "windows")]
+    let mut commands = {
+        use std::os::windows::process::CommandExt;
+        let mut python = Command::new(repo.join(".venv").join("Scripts").join("python.exe"));
+        python.current_dir(repo).args(["-m", "core.backend_entry"]);
+        let mut commands = vec![
+            Command::new(bin.join("dongchen-backend.exe")),
+            Command::new(bin.join(format!(
+                "dongchen-backend-{}-pc-windows-msvc.exe",
+                env::consts::ARCH
+            ))),
+            python,
+        ];
+        for cmd in &mut commands {
+            cmd.creation_flags(0x0800_0000 | 0x0000_0200);
+        }
+        commands
+    };
+    #[cfg(unix)]
+    let commands = {
+        let mut python = Command::new(repo.join(".venv").join("bin").join("python"));
+        python.current_dir(repo).args(["-m", "core.backend_entry"]);
+        vec![
+            Command::new(bin.join("dongchen-backend")),
+            Command::new(bin.join(format!(
+                "dongchen-backend-{}-{}",
+                env::consts::ARCH,
+                if cfg!(target_os = "macos") {
+                    "apple-darwin"
+                } else {
+                    "unknown-linux-gnu"
+                }
+            ))),
+            python,
+        ]
+    };
+    for mut cmd in commands {
         if !Path::new(cmd.get_program()).is_file() {
             continue;
         }
@@ -108,12 +208,19 @@ fn spawn_backend(data_dir: &Path, log_file: &Path) -> Option<Child> {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000 | 0x0000_0200);
+        }
         match cmd
             .env("DONGCHEN_DATA_DIR", data_dir)
             .env("DONGCHEN_HOST", "127.0.0.1")
             .env("DONGCHEN_PORT", "18765")
             .env("DONGCHEN_APP_EXEC", &exe)
             .env("DONGCHEN_APP_VERSION", env!("CARGO_PKG_VERSION"))
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8")
             .stdout(log.try_clone().ok()?)
             .stderr(log.try_clone().ok()?)
             .spawn()
@@ -360,6 +467,17 @@ fn shutdown_backend(guard: &BackendGuard) {
         }
         signal("-KILL");
     }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -371,12 +489,31 @@ fn quit(app: &AppHandle) {
 
 #[tauri::command]
 fn get_desktop_info(guard: State<'_, BackendGuard>) -> serde_json::Value {
-    serde_json::json!({"platform":"macos", "version":env!("CARGO_PKG_VERSION"), "data_dir":guard.data_dir, "log_file":guard.log_file, "backend_port":18765})
+    serde_json::json!({
+        "platform": current_platform_name(),
+        "arch": env::consts::ARCH,
+        "updater_target": updater_target_key(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "data_dir": guard.data_dir,
+        "log_file": guard.log_file,
+        "backend_port": 18765
+    })
 }
 
 #[tauri::command]
 fn open_data_dir(guard: State<'_, BackendGuard>) -> Result<(), String> {
-    let mut child = Command::new("/usr/bin/open")
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("/usr/bin/open");
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = Command::new("explorer");
+        command.creation_flags(0x0800_0000);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = Command::new("xdg-open");
+    let mut child = command
         .arg(&guard.data_dir)
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -406,9 +543,12 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             &item("quit", "退出东辰")?,
         ],
     )?;
-    TrayIconBuilder::with_id("dongchen-tray")
-        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?)
-        .tooltip("东辰 · 私人生活顾问")
+    let tray = TrayIconBuilder::with_id("dongchen-tray");
+    #[cfg(target_os = "macos")]
+    let tray = tray.icon_templated(Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?);
+    #[cfg(not(target_os = "macos"))]
+    let tray = tray.icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?);
+    tray.tooltip("东辰 · 私人生活顾问")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -578,6 +718,28 @@ mod tests {
         assert_eq!(
             fallback_dir(Path::new("/Users/test")),
             Path::new("/Users/test/Library/Application Support/com.dongchen.advisor")
+        );
+    }
+
+    #[test]
+    fn reports_platform_and_target() {
+        let (platform_name, target_os) = match env::consts::OS {
+            "macos" => ("macos", "darwin"),
+            "windows" => ("windows", "windows"),
+            _ => ("linux", "linux"),
+        };
+        assert_eq!(current_platform_name(), platform_name);
+        assert_eq!(
+            updater_target_key(),
+            format!("{target_os}-{}", env::consts::ARCH)
+        );
+    }
+
+    #[test]
+    fn resolves_windows_fallback() {
+        assert_eq!(
+            fallback_dir_for_windows(Path::new("/tmp/appdata")),
+            Path::new("/tmp/appdata/com.dongchen.advisor")
         );
     }
 }

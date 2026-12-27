@@ -685,6 +685,10 @@ interface VisualSearchSettings {
 }
 
 export interface SettingsPayload extends VisualSearchSettings {
+  beta_telemetry_enabled?: boolean;
+  beta_tester_id?: string;
+  beta_include_chat?: boolean;
+  beta_include_logs?: boolean;
   city: string;
   nickname: string;
   tts_speed: number;
@@ -749,6 +753,10 @@ export interface SettingsPayload extends VisualSearchSettings {
 export type SettingsPatchPayload = Partial<
   Pick<
     SettingsPayload,
+    | 'beta_telemetry_enabled'
+    | 'beta_tester_id'
+    | 'beta_include_chat'
+    | 'beta_include_logs'
     | 'city'
     | 'nickname'
     | 'tts_speed'
@@ -1013,4 +1021,26 @@ export interface MemoryTrainingStatusResponse {
   recent_issues: MemoryDiagnosticIssue[];
   recent_runs: MemoryTrainingRunRecord[];
   episodes_total?: number;
+}
+
+export interface BetaTelemetryStatus {
+  enabled: boolean;
+  tester_id: string;
+  include_chat: boolean;
+  include_logs: boolean;
+  cloud_configured: boolean;
+  cloud_endpoint: string;
+  last_submitted_at: string | null;
+  last_submission_id: string | null;
+  last_error: string | null;
+  counts: Record<'recall_episodes' | 'training_runs' | 'diagnostic_issues' | 'learned_weights' | 'dialogue_samples' | 'log_lines', number>;
+}
+export interface BetaTelemetrySubmitResponse {
+  ok: boolean;
+  submission_id: string | null;
+  received_at: string | null;
+  endpoint: string;
+  bytes_sent: number;
+  counts: Record<string, number>;
+  error: string | null;
 }

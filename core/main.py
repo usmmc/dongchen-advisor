@@ -7,6 +7,7 @@ from typing import Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -17,8 +18,15 @@ from core.ws import Hub
 from memory import neuro_engine
 from memory.router import router as memory_router
 from memory.training_api import router as training_router
+from modules import (
+    beta_telemetry,
+    life_advisor,
+    news_advisor,
+    shopping_advisor,
+    sysadmin,
+    task_router,
+)
 from modules import health as health_module
-from modules import life_advisor, news_advisor, shopping_advisor, sysadmin, task_router
 from modules.briefing import Briefing
 from modules.cloud_push import CloudPushClient
 from modules.reminders import Action, Engine, Rule, find, parse_ics_events, quiet, rows
@@ -126,6 +134,10 @@ async def lifespan(app):
             seconds=30,
             next_run_time=datetime.now().astimezone(),
         )
+        async def auto_beta_submit():
+            if beta_telemetry.is_auto_enabled() and beta_telemetry.resolve_server_url():
+                await beta_telemetry.submit_bundle()
+        engine.scheduler.add_job(auto_beta_submit, "interval", hours=6, id="beta-telemetry-auto-submit", replace_existing=True)
         app.state.cloud_push = CloudPushClient(
             hub.broadcast, dispatcher=app.state.voice_dispatcher
         )
@@ -214,6 +226,30 @@ class TestPushBody(BaseModel):
     version: str = "0.2.1"
     notes: str = "云端推送联调测试版本"
     speak: bool = True
+
+
+@app.get("/api/beta/status")
+def beta_status():
+    return beta_telemetry.status()
+
+
+@app.get("/api/beta/export")
+def beta_export(include_chat: bool = True, include_logs: bool = True, max_log_lines: int = 300, download: bool = False):
+    payload = beta_telemetry.export_bundle(include_chat=include_chat, include_logs=include_logs, max_log_lines=max_log_lines)
+    if download:
+        return JSONResponse(payload, headers={"Content-Disposition": f'attachment; filename="dongchen-beta-training-{payload["client"]["tester_id"]}.json"'})
+    return payload
+
+
+@app.post("/api/beta/submit")
+async def beta_submit(body: dict | None = None):
+    body = body or {}
+    return await beta_telemetry.submit_bundle(
+        include_chat=body.get("include_chat"),
+        include_logs=body.get("include_logs"),
+        note=body.get("note", ""),
+        endpoint_url=body.get("endpoint_url"),
+    )
 
 
 @app.get("/api/cloud/status")

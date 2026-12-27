@@ -1,3 +1,5 @@
+import { getApiBaseUrl, setCustomApiBaseUrl, fetchBetaTelemetryStatus, exportBetaTelemetryBundle, submitBetaTelemetry } from "../../services/api";
+import type { BetaTelemetryStatus } from "../../types/dongchen";
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { soundEngine, type SfxTheme } from '../../lib/soundEngine';
 import {
@@ -16,6 +18,7 @@ import {
   warmupVoiceCache
 } from '../../services/api';
 import {
+  getDesktopInfo,
   installDesktopUpdate,
   isDesktopApp,
   openDesktopDataDir
@@ -133,6 +136,7 @@ export function SettingsPanel({
   const [sfxEnabled, setSfxEnabled] = useState(() => soundEngine.getPreferences().enabled);
   const [sfxVolume, setSfxVolume] = useState(() => soundEngine.getPreferences().volume);
   const [sfxTheme, setSfxTheme] = useState<SfxTheme>(() => soundEngine.getPreferences().theme);
+  const [desktopPlatform, setDesktopPlatform] = useState('other');
 
   // 基础与提醒编辑表单态
   const [nickname, setNickname] = useState('先生');
@@ -154,6 +158,17 @@ export function SettingsPanel({
   const [autostart, setAutostart] = useState(false);
 
   const inDesktop = isDesktopApp();
+
+  useEffect(() => {
+    if (!inDesktop) return;
+    let active = true;
+    void getDesktopInfo().then((info) => {
+      if (active) setDesktopPlatform(info?.platform ?? 'other');
+    });
+    return () => {
+      active = false;
+    };
+  }, [inDesktop]);
 
   const hydrate = useCallback((s: SettingsPayload) => {
     setSettings(s);
@@ -498,6 +513,18 @@ export function SettingsPanel({
       }
 
       const updated = await updateSettings(patch);
+      if (!inDesktop && !demoMode) {
+        const base = updated.cloud_push_url?.trim() || '';
+        if (base) localStorage.setItem('dongchen_cloud_url', base);
+        else localStorage.removeItem('dongchen_cloud_url');
+        if (clearCloudToken || sessionStorage.getItem('dongchen_token_base') !== base) {
+          sessionStorage.removeItem('dongchen_cloud_token');
+        }
+        if (base && patch.cloud_push_token) {
+          sessionStorage.setItem('dongchen_token_base', base);
+          sessionStorage.setItem('dongchen_cloud_token', patch.cloud_push_token);
+        }
+      }
       hydrate(updated);
       const [latestCost, latestVoice, latestDisp, latestCloud] =
         await Promise.all([
@@ -533,6 +560,7 @@ export function SettingsPanel({
   if (loading && !settings) {
     return (
       <div className={styles.panelStack} data-panel="settings">
+        {!inDesktop && <MobileSync />}
         <section className={styles.section} aria-label="加载设置">
           <div className={styles.sectionHeader}>
             <h3 className={styles.sectionTitle}>正在同步系统设置…</h3>
@@ -561,6 +589,8 @@ export function SettingsPanel({
         </div>
       )}
 
+      {!inDesktop && <MobileSync />}
+      <BetaSection />
       {/* 1. MiniMax 语音通道与调度中心 */}
       <section className={styles.section} aria-label="MiniMax 语音通道与调度中心">
         <div className={styles.sectionHeader}>
@@ -1575,7 +1605,11 @@ export function SettingsPanel({
                 className={styles.btnGhost}
                 onClick={() => void openDesktopDataDir()}
               >
-                在 Finder 打开
+                {desktopPlatform === 'windows'
+                  ? '在资源管理器中打开'
+                  : desktopPlatform === 'macos'
+                    ? '在 Finder 打开'
+                    : '打开数据目录'}
               </button>
             )}
           </div>
@@ -1590,4 +1624,91 @@ export function SettingsPanel({
       </section>
     </form>
   );
+}
+
+function MobileSync() {
+  const [url,setUrl] = useState(getApiBaseUrl);
+  const [error,setError] = useState('');
+  return <section className={styles.section}>
+    <label className={styles.field}>移动端远端大脑地址
+      <input className={styles.input} type="url" value={url} placeholder="https://…" onChange={e=>setUrl(e.target.value)} />
+    </label>
+    <div className={styles.row}>
+      <button type="button" className={styles.btnSecondary} onClick={()=>{
+        try { setCustomApiBaseUrl(url); location.reload(); }
+        catch { setError('请填写有效的 HTTP 或 HTTPS 服务地址'); }
+      }}>保存并重新连接</button>
+      <button type="button" className={styles.btnSecondary} onClick={()=>window.dispatchEvent(new Event('dongchen-check-mobile'))}>立即检查移动端远程更新</button>
+    </div>
+    {error && <div role="alert">{error}</div>}
+  </section>;
+}
+
+const betaCounts = {recall_episodes:'召回样本',training_runs:'训练轮次',diagnostic_issues:'自检异常',dialogue_samples:'对话样本',log_lines:'日志行数'} as const;
+function BetaSection() {
+  const [status,setStatus] = useState<BetaTelemetryStatus>();
+  const [tester,setTester] = useState('');
+  const [note,setNote] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState('');
+  useEffect(()=>{
+    let active = true;
+    const refresh = (first=false) => fetchBetaTelemetryStatus().then(s=>{
+      if (!active) return;
+      setStatus(s);
+      if (first) setTester(s.tester_id);
+      else setTester(old => old || s.tester_id);
+    }).catch(()=>{if (active) setNotice('暂时无法读取内测状态，请检查服务连接。');});
+    void refresh(true);
+    const timer = window.setInterval(()=>void refresh(),30000);
+    return ()=>{active=false; clearInterval(timer);};
+  },[]);
+  async function run(action:'save'|'export'|'submit', patch:SettingsPatchPayload={}) {
+    if (!status || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const id = tester.trim() || status.tester_id;
+      if (action==='save' || id!==status.tester_id) await updateSettings({...patch,beta_tester_id:id});
+      const opts = {includeChat:status.include_chat, includeLogs:status.include_logs};
+      if (action==='export') {
+        const bundle = await exportBetaTelemetryBundle(opts);
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)],{type:'application/json'}));
+        link.download = `dongchen-beta-training-${id}.json`;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+        setNotice('训练包已生成。');
+      } else if (action==='submit') {
+        const result = await submitBetaTelemetry({...opts,note:note.trim() || undefined});
+        if (!result.ok) throw new Error(result.error || '请检查云端回传配置');
+        setNotice(`提交成功 · ${result.submission_id} · ${result.bytes_sent} 字节`);
+      } else setNotice('内测设置已保存');
+      const next = await fetchBetaTelemetryStatus();
+      setStatus(next);
+      setTester(next.tester_id);
+    } catch (err) { setNotice(`操作未完成：${err instanceof Error ? err.message : '请检查连接后重试'}`); }
+    finally { setBusy(false); }
+  }
+  return <section className={styles.section}>
+    <h3 className={styles.sectionTitle}>内测训练数据与日志回传</h3>
+    {status && <>
+      <label className={styles.field}>beta_tester_id
+        <input className={styles.input} disabled={busy} value={tester} onChange={e=>setTester(e.target.value)} />
+      </label>
+      <div className={styles.row}>
+        <button className={styles.btnSecondary} type="button" disabled={busy} onClick={()=>void run('save')}>保存测试编号</button>
+        {(Object.keys(betaCounts) as (keyof typeof betaCounts)[]).map(k=><span key={k} className={styles.badge}>{betaCounts[k]} {status.counts[k]}</span>)}
+      </div>
+      <p className={styles.itemMeta}>上次提交时间：{status.last_submitted_at || '暂无'} · 提交编号：{status.last_submission_id || '暂无'}</p>
+      <div className={styles.row}>{([['enabled','beta_telemetry_enabled','开启定时自动回传'],['include_chat','beta_include_chat','包含脱敏对话样本'],['include_logs','beta_include_logs','包含脱敏诊断日志']] as const).map(([key,field,label])=>
+        <button key={key} type="button" disabled={busy} className={styles.chip} aria-pressed={status[key]} data-active={status[key]} onClick={()=>void run('save',{[field]:!status[key]})}>{label}</button>)}</div>
+      <label className={styles.field}>内测备注<input className={styles.input} placeholder="问题说明（选填）" value={note} onChange={e=>setNote(e.target.value)} /></label>
+      <div className={styles.row}>
+        <button type="button" className={styles.btnSecondary} disabled={busy} onClick={()=>void run('export')}>导出本地训练包 (JSON)</button>
+        <button type="button" className={styles.btnPrimary} disabled={busy} onClick={()=>void run('submit')}>立即提交至云端服务器</button>
+      </div>
+    </>}
+    <div role="status">{notice || status?.last_error}</div>
+  </section>;
 }
