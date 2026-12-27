@@ -1,0 +1,115 @@
+/*
+ * 东辰 · 左侧无框电路直线字幕层
+ * - 位于左半空域，远离底部快捷选项、指令栏与左半弧功能入口，零遮挡
+ * - 仅采用纯水平细光线引导与 Canvas2D 直线导电成字，无边框、无圆角盒、无节点
+ */
+
+.root {
+  position: absolute;
+  z-index: 21;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  will-change: transform, opacity;
+  transition: opacity 380ms var(--ease-dock);
+}
+
+.root[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.headerRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 22px;
+  margin-bottom: -10px;
+  opacity: 0.72;
+}
+
+.leadLine {
+  display: inline-block;
+  width: 24px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(180, 214, 255, 0) 0%,
+    rgba(210, 232, 255, 0.85) 100%
+  );
+  transition: background 240ms var(--ease-standard);
+}
+
+.root[data-state="listening"] .leadLine {
+  background: linear-gradient(90deg, rgba(120, 204, 255, 0) 0%, rgba(120, 204, 255, 0.92) 100%);
+}
+
+.root[data-state="thinking"] .leadLine {
+  background: linear-gradient(90deg, rgba(243, 200, 120, 0) 0%, rgba(243, 200, 120, 0.92) 100%);
+}
+
+.root[data-state="speaking"] .leadLine {
+  background: linear-gradient(90deg, rgba(123, 232, 198, 0) 0%, rgba(123, 232, 198, 0.95) 100%);
+}
+
+.channelTag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--hud-text-muted);
+  text-shadow: 0 1px 10px rgba(6, 10, 18, 0.95);
+}
+
+.root[data-state="speaking"] .channelTag {
+  color: var(--hud-speak);
+}
+
+.root[data-state="listening"] .channelTag {
+  color: var(--hud-listen);
+}
+
+.root[data-state="thinking"] .channelTag {
+  color: var(--hud-think);
+}
+
+.spectrumCanvas {
+  display: block;
+  width: 44px;
+  height: 12px;
+  margin-left: 2px;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.beamCanvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+}
+
+.beamCanvas[hidden] {
+  display: none;
+}
+
+.textCanvas {
+  flex: none;
+  display: block;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

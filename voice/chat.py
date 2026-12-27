@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from contextlib import suppress
 from typing import Any
 
@@ -22,10 +23,10 @@ from voice.scripts import spoken_summary
 
 DEFAULT_URL = "https://api.minimaxi.com/v1/text/chatcompletion_v2"
 DEFAULT_MODEL = "MiniMax-M3"
-TIMEOUT = 15.0
+TIMEOUT = 30.0
 MAX_MESSAGE_CHARS = 2000
 MAX_HISTORY_CHARS = 600
-MAX_TOKENS = 700
+MAX_TOKENS = 1600
 TEMPERATURE = 0.7
 DEFAULT_SESSION = "default"
 
@@ -51,6 +52,7 @@ OUTPUT_RULE = (
 INTENTS = (
     ("reminder", re.compile(r"提醒|闹钟|叫我起床|记得叫我")),
     ("briefing", re.compile(r"简报|今日概况|汇报一下")),
+    ("route", re.compile(r"规划.{0,12}(?:路线|行程|路径|游玩|怎么走)|(?:路线|路径|出行|交通)(?:规划|推荐|安排)|怎么(?:走|去|坐车|换乘)|半日游|一日游|自驾路线|地铁换乘")),
     ("food", re.compile(r"吃什么|吃点啥|下午茶|夜宵|早餐|午餐|晚餐|推荐.{0,4}(?:吃|喝)")),
     ("news", re.compile(r"资讯|新闻|行情|比赛")),
     ("health", re.compile(r"喝水|打卡|久坐|运动")),
@@ -154,6 +156,13 @@ def memory_block(context: dict[str, Any]) -> str:
     if dormant:
         lines.append("[历史演化参考·已失效，仅作因果/对比参考，勿当现状]")
         lines.extend(f"- {item.get('content')}（现状：{item.get('superseded_by_content','')}）" for item in dormant)
+    if context.get("core_anchors") or context.get("associations"):
+        lines.append("【主动联想与默认推断（必须直接采用，严禁反问已知信息）】")
+        lines.append(json.dumps(context.get("core_anchors", {}), ensure_ascii=False))
+        lines.extend(str(a.get("reason", "")) for a in context.get("associations", []))
+        slots = context.get("inferred_slots", {})
+        if slots.get("origin") and slots.get("destination"):
+            lines.append(f"默认按从{slots['origin']}出发前往{slots['destination']}给出方案；结尾仅轻带一句如起点不同可告知")
     if not lines:
         return ""
     return "【先生的长期信息（内部参考，自然带出，不要罗列）】\n" + "\n".join(lines)
@@ -164,6 +173,7 @@ def build_messages(message: str, context: dict[str, Any]) -> list[dict[str, str]
     block = memory_block(context)
     if block:
         system += "\n" + block
+    system += "\n" + context.get("web_context", "")
     system += "\n" + OUTPUT_RULE
     messages = [{"role": "system", "content": system}]
     for row in context.get("recent_history") or []:
@@ -187,7 +197,7 @@ def _json(response: httpx.Response) -> dict[str, Any]:
 
 def parse_output(raw: str) -> tuple[str, str]:
     """解析模型输出；不是 JSON 时整段当作 reply_text。"""
-    text = str(raw or "").strip()
+    text = _strip_thinking(str(raw or "").strip())
     data = None
     for candidate in (text, _brace_slice(text)):
         if not candidate:
@@ -197,12 +207,50 @@ def parse_output(raw: str) -> tuple[str, str]:
             if isinstance(parsed, dict):
                 data = parsed
                 break
+    if data is None:
+        recovered = _recover_output_fields(text)
+        if recovered:
+            data = recovered
     if data:
         reply = str(data.get("reply_text") or data.get("reply") or "").strip()
         voice = str(data.get("voice_text") or data.get("voice") or "").strip()
         if reply or voice:
             return reply or voice, voice or reply
     return text, text
+
+
+def _strip_thinking(text: str) -> str:
+    return re.sub(r"<think\b[^>]*>.*?(?:</think\s*>|$)", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+
+
+def _recover_output_fields(text: str) -> dict[str, str]:
+    recovered: dict[str, str] = {}
+    for key in ("reply_text", "voice_text"):
+        marker = re.search(rf'"{key}"\s*:\s*"', text)
+        if not marker:
+            continue
+        index = marker.end()
+        raw_chars: list[str] = []
+        closed = False
+        while index < len(text):
+            char = text[index]
+            if char == '"':
+                closed = True
+                break
+            if char == "\\" and index + 1 < len(text):
+                raw_chars.extend((char, text[index + 1]))
+                index += 2
+                continue
+            raw_chars.append(char)
+            index += 1
+        encoded = "".join(raw_chars)
+        if not closed and encoded.endswith("\\"):
+            encoded = encoded[:-1]
+        with suppress(ValueError):
+            value = json.loads('"' + encoded + '"')
+            if value:
+                recovered[key] = value
+    return recovered
 
 
 def _brace_slice(text: str) -> str:
@@ -220,15 +268,40 @@ async def complete(messages: list[dict[str, str]], client=None) -> tuple[str, di
         "temperature": TEMPERATURE,
         "messages": messages,
     }
+    use_thinking = model().lower().startswith("minimax")
+    if use_thinking:
+        payload["thinking"] = {"type": "disabled"}
     headers = {
         "Authorization": f"Bearer {api_key()}",
         "Content-Type": "application/json",
     }
-    if client is not None:
-        response = await client.post(endpoint(), json=payload, headers=headers, timeout=TIMEOUT)
-    else:
+    async def post(body):
+        if client is not None:
+            return await client.post(endpoint(), json=body, headers=headers, timeout=TIMEOUT)
         async with httpx.AsyncClient(timeout=TIMEOUT) as http:
-            response = await http.post(endpoint(), json=payload, headers=headers)
+            return await http.post(endpoint(), json=body, headers=headers)
+
+    response = await post(payload)
+    response_body = {}
+    with suppress(ValueError):
+        response_body = response.json()
+    base = response_body.get("base_resp") if isinstance(response_body, dict) else {}
+    status_message = str((base or {}).get("status_msg") or "").lower()
+    rejected_thinking = (
+        "thinking" in payload
+        and (
+            response.status_code == 400
+            or (
+                (base or {}).get("status_code") not in (None, 0)
+                and any(word in status_message for word in ("thinking", "unknown", "invalid"))
+            )
+        )
+    )
+    if rejected_thinking:
+        payload.pop("thinking", None)
+        response = await post(payload)
+    if response.status_code >= 400:
+        raise RuntimeError(f"对话服务 HTTP {response.status_code}")
     body = _json(response)
     base = body.get("base_resp") or {}
     code = base.get("status_code")
@@ -270,6 +343,11 @@ async def reply(
         new_memories = []
     save_conversation(session, "user", text)
 
+    web_result = {}
+    if context.get("needs_web_search") and config.enabled("WEB_SEARCH"):
+        from modules.web_search import search_and_synthesize
+        web_result = await search_and_synthesize(context.get("search_queries", []), client=client)
+        context["web_context"] = web_result.get("context_block", "")
     degraded, reason, usage = False, None, {}
     raw = ""
     if not api_key():
@@ -277,10 +355,13 @@ async def reply(
     else:
         try:
             raw, usage = await complete(build_messages(text, context), client)
-        except httpx.TimeoutException:
-            degraded, reason = True, "对话服务响应超时"
+        except httpx.TimeoutException as exc:
+            detail = str(exc).strip()[:80]
+            degraded = True
+            reason = "对话服务响应超时" + (f"（{detail}）" if detail else "")
         except Exception as exc:  # noqa: BLE001 - 对话失败一律优雅降级
-            degraded, reason = True, f"对话服务暂时不可用（{type(exc).__name__}）"
+            detail = str(exc).strip()[:80] or type(exc).__name__
+            degraded, reason = True, f"对话服务暂时不可用（{detail}）"
 
     if degraded:
         reply_text = _fallback_text(context, reason or "未知原因")
@@ -294,6 +375,17 @@ async def reply(
             with suppress(Exception):  # 记账失败不影响回复
                 cost.record("chat", tokens)
     save_conversation(session, "assistant", reply_text, voice_summary=voice_text)
+    async def _telemetry():
+        try:
+            from memory.trainer import record_chat_episode
+            await asyncio.to_thread(record_chat_episode, session, text, reply_text, context)
+        except (sqlite3.Error, ValueError, TypeError, RuntimeError, KeyError):  # best-effort telemetry
+            return
+    try:
+        import asyncio
+        asyncio.create_task(_telemetry())
+    except RuntimeError:
+        pass
     try:
         import asyncio
 
@@ -302,7 +394,7 @@ async def reply(
     except RuntimeError:
         pass
 
-    intent = detect_intent(text)
+    intent = "route" if context.get("inferred_slots", {}).get("destination") else detect_intent(text)
     result: dict[str, Any] = {
         "reply_text": reply_text,
         "voice_text": voice_text,
@@ -320,11 +412,52 @@ async def reply(
     # Business intents are handled locally after the conversational response so the
     # chat contract always carries structured cards without requiring an LLM key.
     try:
-        if intent == "food" and (degraded or re.search(r"今晚|午餐|晚餐|预算|路线|去哪|玩什么", text)):
+        if intent == "route":
             from modules.life_advisor import recommend
-            data = await recommend(text)
+            data = await recommend(text, category="route", origin=context.get("inferred_slots", {}).get("origin"), destination=context.get("inferred_slots", {}).get("destination"))
             result["cards"] = data.get("cards", [])
-            result["reply_text"] += "\n" + "\n".join(f"{c['name']}：{c['reason']}" for c in result["cards"][:3])
+            if degraded and result["cards"]:
+                options = "\n".join(
+                    f"- {card.get('name', '路线方案')}：{card.get('reason', '')}"
+                    for card in result["cards"][:3]
+                )
+                result["reply_text"] = ensure_address(
+                    f"我先按本地离线规划模式给你整理路线：\n{options}"
+                )
+                result["voice_text"] = clean_voice_text(
+                    "本地路线方案。"
+                    + "；".join(
+                        f"{card.get('name', '路线方案')}，{card.get('reason', '')}"
+                        for card in result["cards"][:3]
+                    )
+                )
+        elif intent == "food" and (degraded or re.search(r"今晚|午餐|晚餐|预算|路线|去哪|玩什么", text)):
+            from modules.life_advisor import recommend
+            data = await recommend(text, category="food")
+            result["cards"] = data.get("cards", [])
+            if degraded and result["cards"]:
+                options = "\n".join(
+                    f"- {card.get('name', '本地建议')}：{card.get('reason', '')}"
+                    for card in result["cards"][:3]
+                )
+                notes = [
+                    str(item.get("content") or "").strip()
+                    for item in (context.get("memories") or [])[:3]
+                    if str(item.get("content") or "").strip()
+                ]
+                memory_note = "我会结合你记过的“" + "；".join(notes) + "”。\n" if notes else ""
+                result["reply_text"] = ensure_address(
+                    f"我先按本地离线建议给你整理：\n{memory_note}{options}"
+                )
+                result["voice_text"] = clean_voice_text(
+                    "本地建议。"
+                    + "；".join(
+                        f"{card.get('name', '本地建议')}，{card.get('reason', '')}"
+                        for card in result["cards"][:3]
+                    )
+                )
+            else:
+                result["reply_text"] += "\n" + "\n".join(f"{c['name']}：{c['reason']}" for c in result["cards"][:3])
         elif intent == "news" and (degraded or re.search(r"今天|最新|看看|行情|比赛", text)):
             from modules.news_advisor import feed
             data = await feed()
@@ -350,4 +483,8 @@ async def reply(
             key: speech.get(key)
             for key in ("engine", "cached", "chars_used", "degraded", "fallback_text_only", "reason")
         }
+    from modules.visual_scene import build_visual_scene
+    result["visual_scene"] = build_visual_scene(text, result["reply_text"], intent, context, result["cards"], web_result)
+    result["associations"] = context.get("associations", [])
+    result["web_sources"] = web_result.get("results", [])
     return result

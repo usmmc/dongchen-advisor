@@ -112,16 +112,60 @@ def embed_texts(texts,mode='db',client=None):
     return [local_vector(t) for t in texts],LOCAL_MODEL
 
 
-def complete_json(system_prompt,user_prompt,slot='fast',max_tokens=600,client=None):
+def _thinking_rejected(response, body, thinking_sent):
+    if not thinking_sent:
+        return False
+    if response.status_code == 400:
+        return True
+    base = body.get('base_resp') if isinstance(body, dict) else None
+    if not isinstance(base, dict) or base.get('status_code') in (None, 0):
+        return False
+    detail = str(base.get('status_msg') or '').lower()
+    return any(word in detail for word in ('thinking', 'unknown', 'invalid'))
+
+
+def _post_json(url, key, payload, client):
+    headers = {'Authorization': 'Bearer '+key} if key else {}
+    if client is None:
+        return httpx.post(url,headers=headers,json=payload,timeout=12.)
+    return client.post(url,headers=headers,json=payload,timeout=12.)
+
+
+def complete_json(system_prompt,user_prompt,slot='fast',max_tokens=None,client=None):
     try:
         url,model,key,custom=_slot(slot)
         if not key and not custom:
             return None
-        payload={'model':model,'max_tokens':max_tokens,'messages':[{'role':'system','content':system_prompt},{'role':'user','content':user_prompt}]}
-        body=_request(url,key,payload,client)
-        if body:
-            raw=body['choices'][0]['message']['content'].strip()
-            result=json.loads(re.sub(r'^```(?:json)?\s*|\s*```$','',raw,flags=re.IGNORECASE))
-            return result if isinstance(result,dict) else None
+        default_tokens = 1400 if slot == 'fast' else 2600 if slot == 'deep' else 1400
+        token_limit = max(default_tokens, int(max_tokens)) if max_tokens is not None else default_tokens
+        payload={'model':model,'max_tokens':token_limit,'messages':[{'role':'system','content':system_prompt},{'role':'user','content':user_prompt}]}
+        thinking_sent = slot == 'fast' and model.lower().startswith('minimax')
+        if thinking_sent:
+            payload['thinking'] = {'type': 'disabled'}
+        if not cost.allowed('memory_llm', token_limit):
+            return None
+        response = _post_json(url,key,payload,client)
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if thinking_sent and _thinking_rejected(response, body, True):
+            payload.pop('thinking', None)
+            response = _post_json(url,key,payload,client)
+            try:
+                body = response.json()
+            except ValueError:
+                body = {}
+        if response.status_code >= 400 or not isinstance(body, dict):
+            return None
+        base = body.get('base_resp') or {}
+        if base.get('status_code') not in (None, 0):
+            return None
+        cost.record('memory_llm',int((body.get('usage') or {}).get('total_tokens') or 1))
+        raw=body['choices'][0]['message']['content'].strip()
+        raw = re.sub(r'<think\b[^>]*>.*?(?:</think\s*>|$)', '', raw, flags=re.IGNORECASE | re.DOTALL)
+        raw = re.sub(r'^```(?:json)?\s*|\s*```$','',raw,flags=re.IGNORECASE)
+        result=json.loads(raw)
+        return result if isinstance(result,dict) else None
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
         return None

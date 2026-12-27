@@ -1,9 +1,9 @@
 # 东辰 · 私人生活顾问（Dongchen Advisor）
 
-> 运行在本机的原生桌面私人生活 AI 顾问（v0.3.0）——**过目不忘的认知记忆森林，先你一步的主动预判**。  
-> 以 **神经时态认知记忆森林（Neuro-Temporal Cognitive Memory Forest）** 为核心大脑，结合 2.5D 银色流苏地球仪全息 HUD、MiniMax 优先语音调度与冷启动分级缓存、以及 macOS Apple Silicon Tauri v2 原生客户端与云端 Ed25519 签名 OTA 实时推送更新。
+> 运行在本机的原生桌面私人生活 AI 顾问（v0.5.0）——**自进化的认知记忆森林，声画一体的流苏银全息管家**。  
+> 以 **可自训练神经时态认知记忆森林（Neuro-Temporal Cognitive Memory Forest + Autonomous Trainer）** 为核心大脑，融合隐式锚点联想与免 Key 国内多引擎联网搜索、强制开启的三级全息回答可视化、60 FPS 球体边缘发射长行程纯直线电路字幕、2.5D 流苏银全息 HUD 与 `Tone.js + uisfx` 全场景影院声学系统，并提供 macOS Apple Silicon Tauri v2 原生客户端与云端 Ed25519 签名 OTA 实时推送更新。
 
-![Version](https://img.shields.io/badge/Version-0.3.0-E6ECF5?style=flat)
+![Version](https://img.shields.io/badge/Version-0.5.0-E6ECF5?style=flat)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
@@ -15,7 +15,25 @@
 
 ---
 
-## 核心亮点：神经时态认知记忆森林（v0.3.0 重磅升级）
+## 最新版本亮点（v0.4.0 – v0.5.0）
+
+- **全自动高强度记忆训练与持续数据自愈（v0.5.0）**：
+  - **7 类记忆隐患自动巡检与修复**（`memory/data_curator.py`）：自动发现并修复活跃双时态冲突、近重复碎片、实体别名割裂（`春城↔昆明`、`我妈↔妈妈`）、孤立高价值节点、低信号噪声提取、失效向量/胶囊以及重复情景结晶；同步刷新本地动态 IDF 词权表。
+  - **在线微训练 + 后台周期高强度巡检**（`memory/trainer.py`, `memory/weights.py`）：对话后异步采集 10 维召回特征与隐式纠偏/采纳信号，结合 L2 正则 Pairwise Logistic（AdaGrad）、赫布突触可塑性（STDP）与指向器坐标精调持续优化排序权重；默认开启后台全自动高强度巡检（每 15 分钟 + 凌晨 Sleep-Time）。
+  - **64 项中文黄金基准与影子门禁回滚**（`memory/evaluator.py`）：内置 6 大套件 64 项评测用例 + 真实库对抗盲区自检；新权重必须通过 **忌口安全率 = 100%** 且综合分不降的影子验证才原子晋升，支持在记忆面板一键训练与原子回滚。
+- **全场景流苏全息声学系统（v0.5.0）**：
+  - 集成开源 **`Tone.js` (MIT) + `uisfx` (MIT 代码 + CC0 精选音色)** 双引擎（`app/src/lib/soundEngine.ts`），零外网离线发声：完整编排 **6.45 秒四幕开屏仪式精确音画同步配乐**、18 项 HUD 交互与状态音效、限频电路字幕导电微音、MiniMax TTS `-10 dB` 智能闪避，并在设置面板提供独立开关、音量、4 档音色主题与一键重播试听。
+- **隐式锚点联想 + 免 Key 国内实时联网搜索 + 全息回答可视化（v0.4.0）**：
+  - 核心锚点自动镜像与 PBR 隐式槽位解析（`memory/associator.py`）：已知居住地（如昆明）时，说「我要去曲靖」直接自动推导出发地并联网规划，绝不反复追问已知信息。
+  - 内置免 Key 国内多引擎聚合检索（`modules/web_search.py`：360 / Bing CN / 百度有机解析 + 相关性加权 RRF + `trafilatura` 正文提取，可选接入博查 / 自建 SearXNG）。
+  - 强制开启三级回答可视化（`HoloVisualCard` + `modules/visual_scene.py`）：毫秒级零 `shadowBlur` Canvas/SVG 拓扑（行程/日程/天气/比价/记忆星图）+ 流苏银透明纹章 + 异步意境插画与全屏灯箱预览。
+- **60 FPS 球体发射长行程直线字幕与流苏银美术精雕（v0.3.1 – v0.5.0）**：
+  - 左侧安全区纯直线电路字幕引擎（`circuitGlyphEngine.ts`）：右侧光束直接自中央球体左缘轮廓发射、上下左自视口边界长行程汇入，零节点零转折零 `shadowBlur`；叠加实时 7 柱冰银声学频谱轨。
+  - 新增深空天球经纬纵深、球体 1:1 GPU 耦合菲涅尔光壳与 120 刻度游标星盘、开屏奇点超新星光爆与核心在线纹章、光刻折角全息卡片框架与声波共鸣环。
+
+---
+
+## 核心架构：神经时态认知记忆森林（v0.3.0 – v0.5.0）
 
 东辰 v0.3.0 彻底重构了记忆系统，将 **Fast-Zep 双时态演化 + 海马体定向联想扩散 + A-MEM 局部突触预热 + Letta Sleep-Time 夜间巩固 + Mem0 事件因子主动预判** 五大前沿记忆机制融合进**单个本地 SQLite 文件（`data/dongchen.db`）**，零 Docker、零 Neo4j、零重型向量库依赖，兼具毫秒级离线可用性与外接大模型扩展能力。
 

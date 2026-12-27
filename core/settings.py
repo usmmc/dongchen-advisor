@@ -18,10 +18,11 @@ from modules.briefing import CITIES, resolve_city
 from voice import chat, tts
 
 MAC_LAUNCH_AGENT_PATH = Path.home() / "Library/LaunchAgents/com.dongchen.advisor.plist"
+SERVICE_FIELDS = {'visual_image_model', 'visual_image_api_key', 'bocha_api_key', 'searxng_token', 'searxng_url', 'visual_image_api_url'}
 MEMORY_FIELDS = {key.lower() for key in config.MEMORY_ENV_KEYS}
-CLEAR_KEYS = {"clear_" + key for key in MEMORY_FIELDS if key.endswith("_api_key")}
+CLEAR_KEYS = {"clear_" + key for key in SERVICE_FIELDS} | {"clear_" + key for key in MEMORY_FIELDS if key.endswith("_api_key")}
 ENV_FIELDS = {
-    *MEMORY_FIELDS,
+    *MEMORY_FIELDS, *SERVICE_FIELDS,
     "cloud_push_url",
     "cloud_push_token",
     "update_manifest_url",
@@ -32,10 +33,13 @@ ENV_FIELDS = {
     "minimax_chat_model",
 }
 router = APIRouter()
+TRAINING_FIELDS = {'memory_auto_train','memory_train_intensity','memory_train_interval_min','sfx_enabled','sfx_volume','sfx_theme'}
+TRAINING_DEFAULTS = {'memory_auto_train':'true','memory_train_intensity':'high','memory_train_interval_min':'15','sfx_enabled':'true','sfx_volume':'0.68','sfx_theme':'tassel_holo'}
 TIME_FIELDS = {"sleep_consolidate_time", "dnd_start", "dnd_end", "sleep_at"}
 LIMIT_FIELDS = {"tts_daily_limit", "tts_monthly_limit", "codex_daily_limit"}
 INT_FIELDS = LIMIT_FIELDS | {"sedentary_minutes", "cooldown_minutes"}
 BOOL_FIELDS = {
+    "web_search_enabled", "visual_scene_enabled", "visual_ai_image_enabled",
     "tts_warmup_on_boot", "proactive_voice_enabled",
     "cloud_push_enabled",
     "sedentary_enabled",
@@ -70,6 +74,13 @@ def get_settings():
         **{k+"_configured":bool(config.env.get(k.upper())) for k in MEMORY_FIELDS if k.endswith("_api_key")},
         "proactive_willingness_threshold":float(_value("proactive_willingness_threshold", config.env.get("PROACTIVE_WILLINGNESS_THRESHOLD",0.55))),
         "sleep_consolidate_time":str(_value("sleep_consolidate_time", config.env.get("SLEEP_CONSOLIDATE_TIME","03:15"))),
+        **{k: config.env.get(k.upper(), "") for k in SERVICE_FIELDS if not k.endswith(("_key", "_token"))},
+        **{k+"_hint": config.mask_secret(config.env.get(k.upper())) for k in SERVICE_FIELDS},
+        **{k+"_configured": bool(config.env.get(k.upper())) for k in SERVICE_FIELDS},
+        **{key: _value(key, config.env.get(key.upper(), TRAINING_DEFAULTS[key])) for key in TRAINING_FIELDS if key not in {'memory_auto_train','sfx_enabled'}},
+        **{key: str(_value(key, config.env.get(key.upper(), TRAINING_DEFAULTS[key]))).lower() not in {'0','false','no','off'} for key in ('memory_auto_train','sfx_enabled')},
+        'sfx_volume': float(_value('sfx_volume', config.env.get('SFX_VOLUME','0.68'))),
+        'memory_train_interval_min': _int_setting('memory_train_interval_min',15,5),
         "app_version": config.APP_VERSION,
         "cloud_push_url": str(config.env.get("CLOUD_PUSH_URL") or "").strip(),
         "cloud_push_token_configured": bool(
@@ -211,6 +222,7 @@ def patch_settings(body: dict):
         *TIME_FIELDS,
         *INT_FIELDS,
         *BOOL_FIELDS,
+        *TRAINING_FIELDS,
         "sysadmin_allowed_apps",
         "autostart_enabled",
     }
@@ -227,7 +239,7 @@ def patch_settings(body: dict):
         if key in ENV_FIELDS:
             if not isinstance(value, str):
                 raise HTTPException(422, "必须为字符串")
-            if key in {"cloud_push_url", "update_manifest_url"}:
+            if key in {"cloud_push_url", "update_manifest_url", "searxng_url"}:
                 if value and not _valid_cloud_url(value):
                     raise HTTPException(422, "服务地址无效")
             elif key.endswith("_url") and value and not _valid_url(value):
@@ -236,14 +248,28 @@ def patch_settings(body: dict):
             if key in MEMORY_FIELDS and key.endswith("_model"):
                 if value and not re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}",value):
                     raise HTTPException(422,"模型名称无效")
-            elif key.endswith("_model") and not re.fullmatch(
+            elif key.endswith("_model") and value and not re.fullmatch(
                 r"[A-Za-z0-9._-]{2,64}", value
             ):
                 raise HTTPException(422, "模型名称无效")
             if value or (not key.endswith("_api_key") and key != "cloud_push_token"):
                 updates[key.upper()] = value
             continue
-        if key in TIME_FIELDS:
+        if key in TRAINING_FIELDS:
+            if key in {'memory_auto_train','sfx_enabled'}:
+                if not isinstance(value,bool): raise HTTPException(422,f'{key} 必须为布尔值')
+                value='true' if value else 'false'
+            elif key=='memory_train_intensity':
+                if value not in {'high','balanced','eco'}: raise HTTPException(422,'memory_train_intensity 无效')
+            elif key=='memory_train_interval_min':
+                if isinstance(value,bool) or not isinstance(value,int) or not 5<=value<=720: raise HTTPException(422,'memory_train_interval_min 必须在 5..720')
+                value=str(value)
+            elif key=='sfx_volume':
+                if isinstance(value,bool) or not isinstance(value,(float,int)) or not 0<=value<=1: raise HTTPException(422,'sfx_volume 必须在 0..1')
+                value=str(float(value))
+            elif key=='sfx_theme' and value not in {'tassel_holo','crystal_minimal','alerts_only','off'}:
+                raise HTTPException(422,'sfx_theme 无效')
+        elif key in TIME_FIELDS:
             if not isinstance(value, str) or not re.fullmatch(
                 r"(?:[01]\d|2[0-3]):[0-5]\d", value
             ):

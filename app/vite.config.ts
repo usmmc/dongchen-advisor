@@ -14,6 +14,13 @@ export default defineConfig({
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
             return 'vendor-react';
           }
+          if (
+            id.includes('node_modules/tone') ||
+            id.includes('node_modules/standardized-audio-context') ||
+            id.includes('node_modules/automation-events')
+          ) {
+            return 'vendor-audio';
+          }
           if (id.includes('/src/lib/globeEngine') || id.includes('/src/lib/silkDustEngine')) {
             return 'engine-visual';
           }

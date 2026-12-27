@@ -28,6 +28,7 @@ export interface SilkDustDock {
 }
 
 export interface SilkDustController {
+  setThrottled?: (throttled: boolean) => void;
   setDocked: (dock: SilkDustDock | null) => void;
   setAnchor: (anchor: SilkDustAnchor) => void;
   setState: (state: AssistantState) => void;
@@ -523,6 +524,8 @@ export function mountSilkDust(
     }
   };
 
+  let throttled = false;
+  let skipNext = false;
   const loop = (now: number) => {
     if (destroyed) return;
     if (document.hidden) {
@@ -530,6 +533,13 @@ export function mountSilkDust(
       return;
     }
     if (transitioning) { rafId = window.requestAnimationFrame(loop); return; }
+    // Keep lastFrameMs at the last rendered frame so dt includes skipped time.
+    if (throttled && skipNext) {
+      skipNext = false;
+      rafId = window.requestAnimationFrame(loop);
+      return;
+    }
+    skipNext = throttled;
     const dt = lastFrameMs === 0 ? 0.016 : Math.min(0.05, Math.max(0.001, (now - lastFrameMs) / 1000));
     lastFrameMs = now;
     renderFrame(dt);
@@ -587,6 +597,11 @@ export function mountSilkDust(
   mediaReduced.addEventListener('change', handleReducedChange);
 
   return {
+    setThrottled(value) {
+      if (throttled === value) return;
+      throttled = value;
+      skipNext = false;
+    },
     setDocked: (dock) => {
       if (destroyed) return;
       if (dock) dockBounds = { ...dock };

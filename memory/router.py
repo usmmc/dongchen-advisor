@@ -80,7 +80,16 @@ def anticipations(): return neuro_engine.evaluate_proactive_triggers()
 def anticipation_feedback(trigger_id: str, body: dict): return neuro_engine.record_feedback('trigger',trigger_id,body.get('feedback','dismissed'),body.get('note',''))
 
 @router.post('/api/memory/feedback')
-def memory_feedback(body: dict): return neuro_engine.record_feedback(body.get('target_type','fiber'),body.get('target_id',''),body.get('feedback','irrelevant'),body.get('note',''))
+def memory_feedback(body: dict):
+    target_type=body.get('target_type')
+    target_id=body.get('target_id')
+    feedback=body.get('feedback')
+    if target_type not in {'trigger','neuron','fiber','episode'}:raise HTTPException(422,'target_type 无效')
+    if not isinstance(target_id,str) or not target_id.strip():raise HTTPException(422,'target_id 必须为非空字符串')
+    if feedback not in {'accepted','dismissed','corrected','irrelevant'}:raise HTTPException(422,'feedback 无效')
+    note=body.get('note','')
+    if not isinstance(note,str):raise HTTPException(422,'note 必须为字符串')
+    return neuro_engine.record_feedback(target_type,target_id,feedback,note)
 
 @router.post('/api/memory/sleep-consolidate')
 def sleep_consolidate(): return neuro_engine.run_sleep_consolidation()

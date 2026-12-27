@@ -1,23 +1,67 @@
 import sqlite3
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 
 from core import config
 
 PATH = config.DATA_DIR / "dongchen.db"
 
 
+_override = ContextVar('database', default=None)
+
+
+def current_path():
+    return _override.get() or PATH
+
+
+@contextmanager
+def isolated(path):
+    token = _override.set(path)
+    try:
+        init()
+        yield
+    finally:
+        _override.reset(token)
+
+
 @contextmanager
 def connect():
-    with closing(sqlite3.connect(PATH)) as con, con:
+    with closing(sqlite3.connect(current_path(), timeout=15)) as con, con:
         con.row_factory = sqlite3.Row
         yield con
 
 
 def init():
-    PATH.parent.mkdir(parents=True, exist_ok=True)
+    current_path().parent.mkdir(parents=True, exist_ok=True)
     with connect() as con:
         con.executescript("""
         PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS mem_recall_episodes(
+            id TEXT PRIMARY KEY, session_id TEXT, query TEXT NOT NULL, intent TEXT NOT NULL,
+            rewritten_query TEXT, candidate_features_json TEXT NOT NULL, selected_ids_json TEXT NOT NULL,
+            inferred_slots_json TEXT, reply_excerpt TEXT, reward REAL, feedback_source TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS episode_session ON mem_recall_episodes(session_id,created_at DESC);
+        CREATE TABLE IF NOT EXISTS mem_learned_weights(
+            version INTEGER PRIMARY KEY AUTOINCREMENT, is_active INTEGER NOT NULL DEFAULT 0,
+            intent TEXT NOT NULL DEFAULT 'global', weights_json TEXT NOT NULL, routing_bias_json TEXT NOT NULL,
+            pruning_threshold REAL NOT NULL DEFAULT 0.06, hop2_decay REAL NOT NULL DEFAULT 0.55,
+            eval_metrics_json TEXT, notes TEXT, created_at TEXT NOT NULL);
+        CREATE UNIQUE INDEX IF NOT EXISTS active_weights ON mem_learned_weights(intent) WHERE is_active=1;
+        CREATE TABLE IF NOT EXISTS mem_training_runs(
+            id TEXT PRIMARY KEY, mode TEXT NOT NULL, status TEXT NOT NULL, issues_found INTEGER NOT NULL DEFAULT 0,
+            issues_fixed INTEGER NOT NULL DEFAULT 0, episodes_used INTEGER NOT NULL DEFAULT 0, epochs INTEGER NOT NULL DEFAULT 0,
+            before_metrics_json TEXT, after_metrics_json TEXT, promoted INTEGER NOT NULL DEFAULT 0, weight_version INTEGER,
+            rolled_back_from INTEGER, summary TEXT, started_at TEXT NOT NULL, completed_at TEXT);
+        CREATE INDEX IF NOT EXISTS run_time ON mem_training_runs(started_at DESC);
+        CREATE TABLE IF NOT EXISTS mem_diagnostic_issues(
+            id TEXT PRIMARY KEY, run_id TEXT, issue_type TEXT NOT NULL, severity TEXT NOT NULL,
+            neuron_ids_json TEXT NOT NULL, description TEXT NOT NULL, root_cause TEXT, fix_action TEXT,
+            status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, resolved_at TEXT);
+        CREATE INDEX IF NOT EXISTS issue_run ON mem_diagnostic_issues(run_id,status);
+        CREATE INDEX IF NOT EXISTS issue_time ON mem_diagnostic_issues(created_at DESC);
+        CREATE TABLE IF NOT EXISTS mem_entity_aliases(alias TEXT PRIMARY KEY, canonical_name TEXT NOT NULL,
+            confidence REAL NOT NULL DEFAULT 1.0, updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mem_idf_stats(term TEXT PRIMARY KEY, df INTEGER NOT NULL,idf REAL NOT NULL,updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS mem_trees(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, domain TEXT NOT NULL, parent_id TEXT,
             weight REAL NOT NULL DEFAULT 1.0, tree_version INTEGER NOT NULL DEFAULT 1,
@@ -41,6 +85,11 @@ def init():
             UPDATE mem_neurons_fts SET content=new.content,summary=new.summary,tags=new.tags WHERE rowid=old.rowid; END;
         CREATE TRIGGER IF NOT EXISTS neuron_del AFTER DELETE ON mem_neurons BEGIN
             DELETE FROM mem_neurons_fts WHERE rowid=old.rowid; END;
+        CREATE TABLE IF NOT EXISTS mem_entities(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+            entity_type TEXT NOT NULL DEFAULT 'concept', domain TEXT NOT NULL DEFAULT 'general', updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mem_entity_links(entity_id TEXT NOT NULL, neuron_id TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'mention', weight REAL NOT NULL DEFAULT 1.0, PRIMARY KEY(entity_id,neuron_id));
+        CREATE INDEX IF NOT EXISTS entity_link_neuron ON mem_entity_links(neuron_id);
         CREATE TABLE IF NOT EXISTS mem_fibers(
             id TEXT PRIMARY KEY, src_id TEXT NOT NULL, dst_id TEXT NOT NULL,
             fiber_type TEXT NOT NULL CHECK(fiber_type IN ('HIERARCHY','TEMPORAL','ASSOCIATIVE','PRIMED_SHORTCUT','TRIGGER')),

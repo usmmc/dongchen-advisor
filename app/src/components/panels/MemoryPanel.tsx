@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { soundEngine } from '../../lib/soundEngine';
 import {
   clearAllMemories,
   createMemory,
@@ -6,9 +7,12 @@ import {
   exportMemories,
   fetchMemories,
   fetchMemoryForest,
+  fetchMemoryTrainingStatus,
   fetchProfile,
+  rollbackMemoryWeights,
   submitAnticipationFeedback,
   testMemoryRecall,
+  triggerMemoryTrainingRun,
   triggerSleepConsolidation,
   updateMemory,
   updateProfile,
@@ -19,6 +23,7 @@ import type {
   MemoryForestResponse,
   MemoryItem,
   MemoryRecallResponse,
+  MemoryTrainingStatusResponse,
   UserProfile
 } from '../../types/dongchen';
 import {
@@ -69,6 +74,10 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
 
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [forest, setForest] = useState<MemoryForestResponse | null>(null);
+  const [trainingStatus, setTrainingStatus] =
+    useState<MemoryTrainingStatusResponse | null>(null);
+  const [trainingNow, setTrainingNow] = useState(false);
+  const [rollingBack, setRollingBack] = useState(false);
   const [recallQuery, setRecallQuery] = useState('');
   const [recallResult, setRecallResult] = useState<MemoryRecallResponse | null>(null);
   const [recalling, setRecalling] = useState(false);
@@ -100,10 +109,11 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [prof, mems, forestData] = await Promise.all([
+      const [prof, mems, forestData, trainData] = await Promise.all([
         fetchProfile(),
         fetchMemories({ category: categoryFilter, q: searchQuery }),
-        fetchMemoryForest().catch(() => null)
+        fetchMemoryForest().catch(() => null),
+        fetchMemoryTrainingStatus().catch(() => null)
       ]);
       setProfile(prof);
       setNickname(prof.nickname ?? '');
@@ -113,6 +123,7 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setRoutinesText((prof.routines ?? []).join('、'));
       setMemories(mems);
       setForest(forestData);
+      setTrainingStatus(trainData);
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -122,6 +133,65 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setLoading(false);
     }
   }, [categoryFilter, searchQuery]);
+
+  const handleRunHighIntensityTraining = async () => {
+    if (trainingNow) return;
+    setTrainingNow(true);
+    setNotice(null);
+    soundEngine.play('select');
+    try {
+      const run = await triggerMemoryTrainingRun({ intensity: 'high' });
+      const [latestForest, latestTrain, latestMems] = await Promise.all([
+        fetchMemoryForest().catch(() => null),
+        fetchMemoryTrainingStatus().catch(() => null),
+        fetchMemories({ category: categoryFilter, q: searchQuery }).catch(() => null)
+      ]);
+      if (latestForest) setForest(latestForest);
+      if (latestTrain) setTrainingStatus(latestTrain);
+      if (latestMems) setMemories(latestMems);
+      soundEngine.play('training_done');
+      setNotice({
+        level: 'ok',
+        text:
+          run.summary ||
+          `高强度全自动训练完成：发现隐患 ${run.issues_found} 项 · 自动修复 ${run.issues_fixed} 项 · ${run.promoted ? `权重已晋升至 v${run.weight_version ?? ''}` : '保持当前最优权重'}`
+      });
+    } catch (err: unknown) {
+      soundEngine.play('error');
+      setNotice({
+        level: 'error',
+        text: err instanceof Error ? `高强度记忆训练失败：${err.message}` : '高强度记忆训练失败'
+      });
+    } finally {
+      setTrainingNow(false);
+    }
+  };
+
+  const handleRollbackWeights = async (version?: number) => {
+    if (rollingBack) return;
+    setRollingBack(true);
+    setNotice(null);
+    try {
+      const res = await rollbackMemoryWeights(version ? { version } : undefined);
+      const latestTrain = await fetchMemoryTrainingStatus().catch(() => null);
+      if (latestTrain) setTrainingStatus(latestTrain);
+      soundEngine.play('select');
+      setNotice({
+        level: 'ok',
+        text:
+          res.message ||
+          `已原子回滚至学习权重 v${res.active_weight_version ?? version ?? 1}。`
+      });
+    } catch (err: unknown) {
+      soundEngine.play('error');
+      setNotice({
+        level: 'error',
+        text: err instanceof Error ? `权重回滚失败：${err.message}` : '权重回滚失败'
+      });
+    } finally {
+      setRollingBack(false);
+    }
+  };
 
   const handleRunSleepConsolidation = async () => {
     if (consolidating) return;
@@ -247,6 +317,7 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setNewContent('');
       setNewTags('');
       setNotice({ level: 'ok', text: `已添加记忆：「${created.content}」` });
+      void fetchMemoryForest().then((latest) => setForest(latest)).catch(() => {});
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -277,6 +348,7 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setMemories((prev) => prev.map((m) => (m.id === id ? updated : m)));
       setEditingId(null);
       setNotice({ level: 'ok', text: '已更新该条记忆。' });
+      void fetchMemoryForest().then((latest) => setForest(latest)).catch(() => {});
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -291,6 +363,7 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       await deleteMemory(id);
       setMemories((prev) => prev.filter((m) => m.id !== id));
       setNotice({ level: 'ok', text: '已删除该条记忆，后续对话不再引用。' });
+      void fetchMemoryForest().then((latest) => setForest(latest)).catch(() => {});
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -307,6 +380,7 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
       setMemories([]);
       setConfirmClear(false);
       setNotice({ level: 'ok', text: '已清空全部长期记忆条目。' });
+      void fetchMemoryForest().then((latest) => setForest(latest)).catch(() => {});
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -529,6 +603,119 @@ export function MemoryPanel({ refreshKey }: MemoryPanelProps) {
                     </article>
                   ))}
                 </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 0.5 全自动高强度记忆训练 · 问题自检与自愈引擎 */}
+      {trainingStatus && (
+        <section className={styles.section} aria-label="全自动高强度记忆训练与问题自检">
+          <div className={styles.sectionHeader}>
+            <h3 className={styles.sectionTitle}>全自动高强度训练 · 记忆体检与优化</h3>
+            <div className={styles.row}>
+              <button
+                type="button"
+                className={styles.btnPrimary}
+                disabled={trainingNow}
+                onClick={() => void handleRunHighIntensityTraining()}
+              >
+                <RefreshIcon size={12} />
+                <span>{trainingNow ? '高强度体检训练中…' : '立即高强度训练与体检'}</span>
+              </button>
+              {trainingStatus.active_weight_version > 1 && (
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  disabled={rollingBack}
+                  onClick={() => void handleRollbackWeights()}
+                >
+                  {rollingBack ? '回滚中…' : '回滚上一版权重'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className={styles.chipRow}>
+            <span
+              className={`${styles.badge} ${
+                trainingStatus.auto_train_enabled ? styles.badgeOk : styles.badgeWarn
+              }`}
+            >
+              {trainingStatus.auto_train_enabled
+                ? `全自动 ${trainingStatus.intensity.toUpperCase()} · 每 ${trainingStatus.interval_min} 分钟`
+                : '自动训练已暂停'}
+            </span>
+            <span className={`${styles.badge} ${styles.badgeAccent}`}>
+              当前学习权重 v{trainingStatus.active_weight_version}
+            </span>
+            <span className={styles.badge}>
+              已发现/自愈隐患 {trainingStatus.total_issues_fixed ?? 0}/
+              {trainingStatus.total_issues_found ?? 0}
+            </span>
+            {typeof trainingStatus.latest_metrics?.recall_at_5 === 'number' && (
+              <span className={`${styles.badge} ${styles.badgeOk}`}>
+                Recall@5 {(trainingStatus.latest_metrics.recall_at_5 * 100).toFixed(1)}%
+              </span>
+            )}
+            {typeof trainingStatus.latest_metrics?.mrr === 'number' && (
+              <span className={styles.badge}>
+                MRR {(trainingStatus.latest_metrics.mrr * 100).toFixed(1)}%
+              </span>
+            )}
+            {typeof trainingStatus.latest_metrics?.implicit_slot_acc === 'number' && (
+              <span className={`${styles.badge} ${styles.badgeAccent}`}>
+                隐式联想 {(trainingStatus.latest_metrics.implicit_slot_acc * 100).toFixed(1)}%
+              </span>
+            )}
+            {typeof trainingStatus.latest_metrics?.taboo_safety_rate === 'number' && (
+              <span className={`${styles.badge} ${styles.badgeOk}`}>
+                忌口安全 {(trainingStatus.latest_metrics.taboo_safety_rate * 100).toFixed(0)}%
+              </span>
+            )}
+          </div>
+
+          {trainingStatus.recent_issues.length > 0 && (
+            <div className={styles.list}>
+              {trainingStatus.recent_issues.slice(0, 4).map((iss) => (
+                <article key={iss.id} className={styles.itemCard}>
+                  <div className={styles.rowBetween}>
+                    <div className={styles.row}>
+                      <span
+                        className={`${styles.badge} ${
+                          iss.status === 'fixed' || iss.status === 'resolved'
+                            ? styles.badgeOk
+                            : styles.badgeWarn
+                        }`}
+                      >
+                        {iss.status === 'fixed' || iss.status === 'resolved' ? '已自动修复' : '待优化'} ·{' '}
+                        {iss.issue_type}
+                      </span>
+                      <span className={styles.itemMeta}>{iss.description}</span>
+                    </div>
+                  </div>
+                  {iss.fix_action && <p className={styles.itemText}>优化措施：{iss.fix_action}</p>}
+                </article>
+              ))}
+            </div>
+          )}
+
+          {trainingStatus.recent_runs.length > 0 && (
+            <div className={styles.itemCard}>
+              <div className={styles.rowBetween}>
+                <span className={styles.itemMeta}>
+                  最近训练（{trainingStatus.recent_runs[0].mode} ·{' '}
+                  {trainingStatus.recent_runs[0].epochs} 轮）
+                </span>
+                <span className={styles.itemMeta}>
+                  {trainingStatus.recent_runs[0].promoted
+                    ? `影子评估通过 → v${trainingStatus.recent_runs[0].weight_version ?? trainingStatus.active_weight_version}`
+                    : '影子门禁保持原权重'}
+                </span>
+              </div>
+              {trainingStatus.recent_runs[0].summary && (
+                <p className={styles.itemText}>{trainingStatus.recent_runs[0].summary}</p>
               )}
             </div>
           )}

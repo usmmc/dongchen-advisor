@@ -68,3 +68,22 @@ def update_profile(changes: dict[str, Any]) -> dict[str, Any]:
                 value = str(value).strip()
             con.execute("INSERT OR REPLACE INTO user_profile(key, value) VALUES (?, ?)", (key, value))
     return get_profile()
+
+
+def mirror_anchors(con, updates: dict):
+    """Mirror extracted facts using the caller's existing write transaction."""
+    rows = dict(con.execute("SELECT key,value FROM user_profile"))
+    notes = _decode(rows.get("notes"), "notes").copy()
+    changes = {}
+    for key, value in updates.items():
+        if key == "residence_city":
+            changes["city"] = value
+            notes["residence"] = value
+        elif key in {"workplace", "commute_mode"}:
+            notes["workplace" if key == "workplace" else "commute"] = value
+        elif key in {"taboo", "dietary_preference"}:
+            field = "taboos" if key == "taboo" else "dietary_preferences"
+            changes[field] = json.dumps(list(dict.fromkeys([*_decode(rows.get(field), field), value])), ensure_ascii=False)
+    if updates:
+        changes["notes"] = json.dumps(notes, ensure_ascii=False)
+    con.executemany("INSERT OR REPLACE INTO user_profile(key,value) VALUES(?,?)", changes.items())

@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 
-APP_VERSION = os.getenv("DONGCHEN_APP_VERSION", "0.3.0").strip() or "0.3.0"
+APP_VERSION = os.getenv("DONGCHEN_APP_VERSION", "0.5.0").strip() or "0.5.0"
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = (
     Path(os.environ["DONGCHEN_DATA_DIR"]).expanduser()
@@ -29,6 +29,8 @@ MEMORY_ENV_KEYS = {
 }
 ALLOWED_ENV_KEYS = {
     *MEMORY_ENV_KEYS,
+    "WEB_SEARCH_ENABLED", "VISUAL_SCENE_ENABLED", "VISUAL_AI_IMAGE_ENABLED",
+    'BOCHA_API_KEY', 'SEARXNG_URL', 'SEARXNG_TOKEN', 'VISUAL_IMAGE_API_URL', 'VISUAL_IMAGE_API_KEY', 'VISUAL_IMAGE_MODEL',
     "CLOUD_PUSH_URL",
     "CLOUD_PUSH_TOKEN",
     "UPDATE_MANIFEST_URL",
@@ -155,6 +157,9 @@ ORIGINS = [
 
 
 SETTING_KEYS = {
+    "WEB_SEARCH_ENABLED": "web_search_enabled",
+    "VISUAL_SCENE_ENABLED": "visual_scene_enabled",
+    "VISUAL_AI_IMAGE_ENABLED": "visual_ai_image_enabled",
     "CLOUD_PUSH_ENABLED": "cloud_push_enabled",
     "TTS_DAILY_LIMIT": "tts_daily_limit",
     "TTS_MONTHLY_LIMIT": "tts_monthly_limit",

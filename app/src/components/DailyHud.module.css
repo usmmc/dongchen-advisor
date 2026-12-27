@@ -8,19 +8,87 @@
 .hud {
   height: 100%;
   width: 100%;
-  background: var(--hud-bg);
+  background:
+    radial-gradient(circle at 50% 48%, rgba(16, 28, 48, 0.34) 0%, rgba(6, 10, 18, 0.88) 54%, #04070d 100%),
+    var(--hud-bg);
   color: var(--hud-text-primary);
   overflow: hidden;
   position: relative;
   --orbit-text-scale: 1;
 }
 
+/* 深空三层全息纵深：极低存在感天球经纬暗纹 + 四角光学微标尺 */
+.celestialDepthLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.celestialVeilImg {
+  position: absolute;
+  object-fit: contain;
+  mix-blend-mode: screen;
+  opacity: 0.14;
+  transform: translate(-50%, -50%);
+  animation: dcCelestialDrift 180s linear infinite;
+  will-change: transform;
+}
+
+.hud[data-docked="true"] .celestialVeilImg {
+  opacity: 0.06;
+}
+
+.hudCorner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  opacity: 0.24;
+  pointer-events: none;
+}
+
+.hudCornerTL {
+  top: 16px;
+  left: 16px;
+  border-top: 1px solid rgba(196, 228, 255, 0.72);
+  border-left: 1px solid rgba(196, 228, 255, 0.72);
+}
+
+.hudCornerTR {
+  top: 16px;
+  right: 16px;
+  border-top: 1px solid rgba(196, 228, 255, 0.72);
+  border-right: 1px solid rgba(196, 228, 255, 0.72);
+}
+
+.hudCornerBL {
+  bottom: 16px;
+  left: 16px;
+  border-bottom: 1px solid rgba(196, 228, 255, 0.72);
+  border-left: 1px solid rgba(196, 228, 255, 0.72);
+}
+
+.hudCornerBR {
+  bottom: 16px;
+  right: 16px;
+  border-bottom: 1px solid rgba(196, 228, 255, 0.72);
+  border-right: 1px solid rgba(196, 228, 255, 0.72);
+}
+
+@keyframes dcCelestialDrift {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
 /* 电影级启动与自检仪式期间，四向 HUD 文字与星环先隐匿待命，核验完成后整体丝滑浮现 */
 .hud[data-booting="true"] .topArcLayer,
 .hud[data-booting="true"] .leftArcLayer,
-.hud[data-booting="true"] .bottomArcLayer,
-.hud[data-booting="true"] .hdArcLayer,
-.hud[data-booting="true"] .arcDecoSvg {
+.hud[data-booting="true"] .bottomArcLayer {
   opacity: 0;
   pointer-events: none;
   transition: opacity 420ms var(--ease-standard);
@@ -32,13 +100,34 @@
   pointer-events: none !important;
 }
 
-/* tken.lol 居中态 360° 真圆形同心冰银星环（1:1 同心跟随球体缩放） */
-.hdArcLayer {
+/* 球体同源 GPU 耦合光弧层：与 GlobeCore 共用完全相同的 translate3d/scale/transition，零滞后零穿帮 */
+.globeCoupledRoot {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
   pointer-events: none;
-  z-index: 8;
-  transition: opacity 480ms var(--ease-dock);
+  z-index: 9;
+}
+
+.globeCoupledStage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  transform-origin: center center;
+  will-change: transform;
+  backface-visibility: hidden;
+  transition: transform var(--duration-dock, 460ms) var(--ease-dock, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.globeCoupledZoom {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  transform-origin: center center;
+  will-change: transform;
 }
 
 .hdOrbitalHalo {
@@ -49,17 +138,77 @@
   pointer-events: none;
   transform-origin: center center;
   will-change: transform, opacity;
+  transition: opacity 320ms var(--ease-dock);
 }
 
-/* 极简动态响应 SVG 层（状态变色微弧 + 输入框聚焦弧丝） */
-.arcDecoSvg {
+.hdOrbitalHalo[data-hidden="true"] {
+  opacity: 0 !important;
+}
+
+.globeFresnelShell {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  mix-blend-mode: screen;
+  opacity: 0.42;
   pointer-events: none;
-  z-index: 9;
-  transition: opacity 240ms var(--ease-standard);
+  transition: opacity 340ms var(--ease-dock), filter 420ms var(--ease-standard);
+}
+
+.globeFresnelShell[data-state="listening"] {
+  opacity: 0.62;
+  filter: hue-rotate(-6deg) brightness(1.14);
+}
+
+.globeFresnelShell[data-state="thinking"] {
+  opacity: 0.56;
+  filter: sepia(0.38) hue-rotate(-18deg) saturate(1.4);
+}
+
+.globeFresnelShell[data-state="speaking"] {
+  opacity: 0.64;
+  filter: hue-rotate(-28deg) brightness(1.12);
+}
+
+.globeFresnelShell[data-hidden="true"] {
+  opacity: 0 !important;
+}
+
+.orbitalPrecisionDial {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  mix-blend-mode: screen;
+  opacity: 0.34;
+  pointer-events: none;
+  animation: dcDialCounterSpin 110s linear infinite reverse;
+  transition: opacity 320ms var(--ease-dock);
+}
+
+.orbitalPrecisionDial[data-hidden="true"] {
+  opacity: 0 !important;
+}
+
+@keyframes dcDialCounterSpin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+/* 球体下方四态高光圆弧（与球体 1:1 同源运动与缩放） */
+.lowerArcSvg {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 280ms var(--ease-dock);
+}
+
+.lowerArcSvg[data-hidden="true"] {
+  opacity: 0;
 }
 
 .lowerStateArcStroke {
@@ -91,12 +240,10 @@
   transition: opacity 440ms var(--ease-dock);
 }
 
-/* 半屏贴边展开态：除露出半球表面的选项与空白区侧边栏外，其余全部文字与居中弧线平滑消失 */
+/* 半屏贴边展开态：除露出半球表面的选项与空白区侧边栏外，其余外围文字平滑消失（球体耦合光弧随球体同步过渡） */
 .hud[data-docked="true"] .topArcLayer,
 .hud[data-docked="true"] .leftArcLayer,
-.hud[data-docked="true"] .bottomArcLayer,
-.hud[data-docked="true"] .hdArcLayer,
-.hud[data-docked="true"] .arcDecoSvg {
+.hud[data-docked="true"] .bottomArcLayer {
   opacity: 0;
   pointer-events: none;
   transform: scale(0.96) !important;
@@ -108,16 +255,16 @@
   pointer-events: none !important;
 }
 
-/* ===== 四向贴边态：tken.lol 冰银日冕（内置光晕，零昂贵 CSS blur） + 高对比轨道选项 ===== */
+/* ===== 四向贴边态：tken.lol 冰银日冕（锁在球体同源 GPU 层内同飞同缩，绝不孤立穿帮） ===== */
 .dockedGiantRim {
   position: absolute;
   object-fit: fill;
   pointer-events: none;
-  z-index: 12;
+  z-index: 2;
   opacity: 0.92;
   mix-blend-mode: screen;
-  animation: dcFadeInRim 420ms var(--ease-dock) both;
-  transition: opacity 200ms var(--motion-ease-exit);
+  animation: dcFadeInRim 380ms var(--ease-dock) both;
+  transition: opacity 220ms var(--motion-ease-exit);
 }
 
 .dockedGiantRim[data-exiting="true"] {
@@ -917,6 +1064,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .globeCoupledStage {
+    transition: none !important;
+  }
+
   .subtitleBody,
   .anomalyRow,
   .halfGlobeNav,

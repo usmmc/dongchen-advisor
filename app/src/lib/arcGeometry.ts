@@ -265,6 +265,22 @@ export function getCenteredHaloRect(layout: ArcLayoutMetrics): RimOverlayRect {
   };
 }
 
+/**
+ * Centered halo bounds in GlobeCore's unscaled stage coordinate space.
+ * Place this rect at the stage origin so it inherits the exact globe transform.
+ */
+export function getStageLocalHaloRect(stageSize: number): RimOverlayRect {
+  const radius = stageSize * 0.39;
+  const size = radius * 1.115 * (768 / 324);
+  return {
+    left: (stageSize - size) / 2,
+    top: (stageSize - size) / 2,
+    width: size,
+    height: size,
+    transform: 'none'
+  };
+}
+
 /** Both rims have a 640px crest radius. Mirrors use the default center transform origin. */
 export function getDockedRimRect({ side, cx, cy, radius }: DockPose): RimOverlayRect {
   const extent = radius * 1.028 * (768 / 640);
@@ -284,6 +300,48 @@ export function getDockedRimRect({ side, cx, cy, radius }: DockPose): RimOverlay
     height: extent,
     transform: side === 'top' ? 'scaleY(-1)' : 'none'
   };
+}
+
+/** Docked rim bounds centered on the local GlobeCore stage. */
+export function getStageLocalDockedRimRect(stageSize: number, side: DockSide): RimOverlayRect {
+  const center = stageSize / 2;
+  const radius = stageSize * 0.39;
+  const extent = radius * 1.028 * (768 / 640);
+  if (side === 'left' || side === 'right') {
+    return {
+      left: side === 'left' ? center : center - extent,
+      top: center - extent,
+      width: extent,
+      height: 2 * extent,
+      transform: side === 'left' ? 'none' : 'scaleX(-1)'
+    };
+  }
+  return {
+    left: center - extent,
+    top: side === 'top' ? center : center - extent,
+    width: 2 * extent,
+    height: extent,
+    transform: side === 'top' ? 'scaleY(-1)' : 'none'
+  };
+}
+
+export interface StageLocalLowerArcSpec {
+  size: number;
+  cx: number;
+  cy: number;
+  radius: number;
+  path: string;
+}
+
+/** Lower state arc in a generously padded, stage-local SVG box. */
+export function getStageLocalLowerArcSpec(stageSize: number): StageLocalLowerArcSpec {
+  const globeRadius = stageSize * 0.39;
+  const radius = globeRadius + clamp(globeRadius * 0.115, 16, 28);
+  const glowClearance = 36;
+  const size = Math.ceil((radius + glowClearance) * 2);
+  const cx = size / 2;
+  const cy = size / 2;
+  return { size, cx, cy, radius, path: describePolarArc(cx, cy, radius, 148, 212) };
 }
 
 export function getDockPose(layout: ArcLayoutMetrics, side: DockSide): DockPose {
@@ -578,6 +636,59 @@ export function computeRightHeaderPlacement(layout: ArcLayoutMetrics, liveZoom: 
   return { left: leftX, top, maxWidth };
 }
 
+export interface LeftSubtitleGeometry {
+  left: number;
+  top: number;
+  width: number;
+  maxHeight: number;
+  opacity: number;
+}
+
+/**
+ * Keeps subtitle text in the clear left corridor, moving it beneath the left
+ * orbital controls when the zoomed nav track leaves too little horizontal room.
+ */
+export function computeLeftSubtitleGeometry(
+  layout: ArcLayoutMetrics,
+  liveZoom: number
+): LeftSubtitleGeometry {
+  const left = layout.compact ? 22 : 34;
+  const { effectiveGlobeRadius, leftShiftX } = computeZoomCoupledOrbit(layout, liveZoom);
+  const navAnchorX = layout.cx - layout.leftOrbitRadius + leftShiftX;
+  const navRightLimit = navAnchorX - 82 - 26;
+  const globeRightLimit = layout.cx - effectiveGlobeRadius * 1.18 - 18;
+  const rightLimit = Math.min(navRightLimit, globeRightLimit);
+  const maxWidth = layout.compact ? 270 : 340;
+  const availableWidth = rightLimit - left;
+  const normalWidth = clamp(Math.floor(availableWidth), 184, maxWidth);
+  const spanDeg = layout.compact ? 58 : 66;
+  const navBottom = layout.cy + layout.leftOrbitRadius * Math.sin((spanDeg * Math.PI) / 360) + 44;
+  const firstSafeTop = layout.topNavZenithY + 55;
+  const lastSafeTop = layout.quickArcBottomY - 25;
+  const needsLowerPlacement = availableWidth < 210;
+  const preferredTop = needsLowerPlacement
+    ? Math.max(layout.cy - 20, navBottom + 12)
+    : layout.cy - 20;
+  const top = clamp(preferredTop, firstSafeTop, Math.max(firstSafeTop, lastSafeTop));
+  let width = normalWidth;
+
+  if (needsLowerPlacement) {
+    // Below the nav band, its horizontal footprint no longer constrains the text.
+    // Keep the fallback inside the zoomed globe halo boundary.
+    const fallbackClearWidth = Math.max(210, Math.floor(globeRightLimit - left));
+    width = Math.min(maxWidth, fallbackClearWidth);
+    width = Math.max(210, width);
+  }
+
+  return {
+    left,
+    top,
+    width,
+    maxHeight: Math.max(0, Math.floor(lastSafeTop - top)),
+    opacity: 1
+  };
+}
+
 export interface CommandDockGeometry {
   nodeCx: number;
   nodeCy: number;
@@ -589,15 +700,25 @@ export interface CommandDockGeometry {
 }
 
 export function computeCommandDockGeometry(layout: ArcLayoutMetrics, liveZoom: number): CommandDockGeometry {
-  const { cx, height, compact, subtitleTop, inputArcBottomY } = layout;
+  const { cx, height, compact, quickArcBottomY, inputArcBottomY } = layout;
   const { bottomShiftY } = computeZoomCoupledOrbit(layout, liveZoom);
+  const nodeSize = compact ? 48 : 54;
+  const barHeight = compact ? 46 : 50;
   return {
     nodeCx: cx,
-    nodeCy: Math.round(clamp(inputArcBottomY + bottomShiftY, subtitleTop + 68, height - 34)),
-    nodeSize: compact ? 48 : 54,
+    nodeCy: Math.round(clamp(
+      inputArcBottomY + bottomShiftY,
+      quickArcBottomY + nodeSize / 2 + 28,
+      height - nodeSize / 2 - 12
+    )),
+    nodeSize,
     barCx: cx,
-    barBottomY: Math.round(clamp(height - (compact ? 26 : 38), subtitleTop + 62, height - 20)),
+    barBottomY: Math.round(clamp(
+      height - (compact ? 26 : 38),
+      quickArcBottomY + barHeight / 2 + 28,
+      height - barHeight / 2 - 12
+    )),
     barWidth: Math.round(clamp(layout.width * 0.44, 380, 620)),
-    barHeight: compact ? 46 : 50
+    barHeight
   };
 }

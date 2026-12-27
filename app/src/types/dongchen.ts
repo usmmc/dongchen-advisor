@@ -436,7 +436,101 @@ export type RichChatCard =
       targets?: { water: number; exercise: number; stretch: number };
     };
 
+export interface AssociationTraceItem {
+  type?: string;
+  label?: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+}
+
+export interface WebSourceItem {
+  title: string;
+  url: string;
+  domain?: string;
+  snippet?: string;
+  excerpt?: string;
+  provider?: string;
+}
+
+export interface VisualRouteMode {
+  name?: string;
+  label?: string;
+  detail?: string;
+  time?: string;
+  cost?: string;
+}
+
+export interface VisualTimelineItem {
+  time: string;
+  label: string;
+  detail?: string;
+}
+
+export interface VisualComparisonItem {
+  name: string;
+  price?: string;
+  score?: number | null;
+  pro?: string;
+  con?: string;
+  url?: string;
+}
+
+export interface VisualMemoryNode {
+  label: string;
+  type?: string;
+}
+
+export type VisualSceneKind = 'route_map' | 'timeline' | 'weather_scene' | 'comparison' | 'constellation';
+export type VisualSceneTheme = 'route' | 'weather' | 'timeline' | 'compare' | 'mind' | 'life';
+
+export interface VisualScenePayload {
+  kind: VisualSceneKind;
+  theme: VisualSceneTheme;
+  centralLabel?: string;
+  origin?: string;
+  destination?: string;
+  modes?: VisualRouteMode[];
+  waypoints?: string[];
+  mapUrl?: string;
+  city?: string;
+  condition?: string;
+  tempRange?: string;
+  motif?: 'sun' | 'rain' | 'cloud' | 'wind' | 'night' | string;
+  tip?: string;
+  items?: Array<VisualTimelineItem | VisualComparisonItem>;
+  memoryNodes?: VisualMemoryNode[];
+  inferences?: AssociationTraceItem[];
+  webNodes?: WebSourceItem[];
+  takeaways?: string[];
+  associations?: AssociationTraceItem[];
+  web_sources?: WebSourceItem[];
+  scenic_prompt?: string;
+}
+
+export interface WebSearchStatusResponse {
+  enabled?: boolean;
+  default_zero_key?: boolean;
+  trafilatura_ready?: boolean;
+  zero_key_available?: boolean;
+  trafilatura_available?: boolean;
+  bocha_configured?: boolean;
+  searxng_configured?: boolean;
+  providers?: string[];
+}
+
+export interface VisualImageGenerateResponse {
+  ok: boolean;
+  cached?: boolean;
+  image_url?: string;
+  model?: string;
+  reason?: string;
+}
+
 export interface ChatMessage {
+  visualScene?: VisualScenePayload | null;
+  associations?: AssociationTraceItem[];
+  webSources?: WebSourceItem[];
   id: string;
   role: 'user' | 'assistant';
   text: string;
@@ -451,6 +545,9 @@ export interface ChatMessage {
 }
 
 export interface ChatResponse {
+  visualScene?: VisualScenePayload | null;
+  associations?: AssociationTraceItem[];
+  webSources?: WebSourceItem[];
   replyText: string;
   voiceText: string;
   routeLabel: string;
@@ -475,6 +572,12 @@ export interface ReminderEvent {
   silent?: boolean;
 }
 
+export interface MemoryUpdatedEvent {
+  action?: string;
+  count?: number;
+  source?: string;
+}
+
 export interface WsEventEnvelope<T = unknown> {
   type:
     | 'telemetry'
@@ -484,7 +587,9 @@ export interface WsEventEnvelope<T = unknown> {
     | 'subtitle'
     | 'voice_dispatch'
     | 'cloud_update'
-    | 'cloud_push';
+    | 'cloud_push'
+    | 'memory_updated'
+    | 'memory_training_updated';
   ts: string;
   payload: T;
 }
@@ -564,7 +669,22 @@ export interface AppCatalogEntry {
   label: string;
 }
 
-export interface SettingsPayload {
+interface VisualSearchSettings {
+  web_search_enabled?: boolean;
+  visual_scene_enabled?: boolean;
+  visual_ai_image_enabled?: boolean;
+  bocha_api_key_configured?: boolean;
+  bocha_api_key_hint?: string;
+  searxng_url?: string;
+  searxng_token_configured?: boolean;
+  searxng_token_hint?: string;
+  visual_image_api_url?: string;
+  visual_image_model?: string;
+  visual_image_api_key_configured?: boolean;
+  visual_image_api_key_hint?: string;
+}
+
+export interface SettingsPayload extends VisualSearchSettings {
   city: string;
   nickname: string;
   tts_speed: number;
@@ -617,6 +737,13 @@ export interface SettingsPayload {
   sleep_consolidate_time?: string;
   tts_warmup_on_boot?: boolean;
   proactive_voice_enabled?: boolean;
+  /* v0.5.0 全自动高强度记忆训练 & 全息声学配置 */
+  memory_auto_train?: boolean;
+  memory_train_intensity?: 'high' | 'balanced' | 'eco';
+  memory_train_interval_min?: number;
+  sfx_enabled?: boolean;
+  sfx_volume?: number;
+  sfx_theme?: 'tassel_holo' | 'crystal_minimal' | 'alerts_only' | 'off';
 }
 
 export type SettingsPatchPayload = Partial<
@@ -655,8 +782,20 @@ export type SettingsPatchPayload = Partial<
     | 'sleep_consolidate_time'
     | 'tts_warmup_on_boot'
     | 'proactive_voice_enabled'
+    | 'memory_auto_train'
+    | 'memory_train_intensity'
+    | 'memory_train_interval_min'
+    | 'sfx_enabled'
+    | 'sfx_volume'
+    | 'sfx_theme'
   >
-> & {
+> & VisualSearchSettings & {
+  bocha_api_key?: string;
+  clear_bocha_api_key?: boolean;
+  searxng_token?: string;
+  clear_searxng_token?: boolean;
+  visual_image_api_key?: string;
+  clear_visual_image_api_key?: boolean;
   minimax_api_key?: string;
   clear_minimax_api_key?: boolean;
   minimax_group_id?: string;
@@ -811,4 +950,67 @@ export interface IcsImportResponse {
   imported: number;
   skipped: number;
   reminders: ReminderRule[];
+}
+
+/* ===== v0.5.0 全自动高强度记忆训练与问题自检 ===== */
+
+export interface MemoryTrainingMetrics {
+  recall_at_5?: number;
+  mrr?: number;
+  implicit_slot_acc?: number;
+  taboo_safety_rate?: number;
+  dormant_wakeup_acc?: number;
+  composite_score?: number;
+  live_probe_pass_rate?: number;
+  live_blind_spots?: number;
+  total_cases?: number;
+}
+
+export interface MemoryDiagnosticIssue {
+  id: string;
+  run_id?: string | null;
+  issue_type: string;
+  severity: 'high' | 'medium' | 'low' | string;
+  neuron_ids?: string[];
+  description: string;
+  root_cause?: string | null;
+  fix_action?: string | null;
+  status: 'open' | 'fixed' | 'resolved' | string;
+  created_at: string;
+  resolved_at?: string | null;
+}
+
+export interface MemoryTrainingRunRecord {
+  id: string;
+  mode: string;
+  status: string;
+  issues_found: number;
+  issues_fixed: number;
+  episodes_used: number;
+  epochs: number;
+  before_metrics?: MemoryTrainingMetrics | null;
+  after_metrics?: MemoryTrainingMetrics | null;
+  promoted: boolean;
+  weight_version?: number | null;
+  rolled_back_from?: number | null;
+  summary?: string | null;
+  started_at: string;
+  completed_at?: string | null;
+}
+
+export interface MemoryTrainingStatusResponse {
+  auto_train_enabled: boolean;
+  intensity: 'high' | 'balanced' | 'eco' | string;
+  interval_min: number;
+  active_weight_version: number;
+  active_weights?: Record<string, number>;
+  pruning_threshold?: number;
+  hop2_decay?: number;
+  latest_metrics?: MemoryTrainingMetrics | null;
+  issue_counts?: Record<string, number>;
+  total_issues_found?: number;
+  total_issues_fixed?: number;
+  recent_issues: MemoryDiagnosticIssue[];
+  recent_runs: MemoryTrainingRunRecord[];
+  episodes_total?: number;
 }

@@ -1,5 +1,6 @@
 import platform
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 root = Path(SPECPATH).parent
 arch = {'arm64': 'aarch64', 'x86_64': 'x86_64'}[platform.machine()]
@@ -12,17 +13,21 @@ apscheduler.triggers.cron apscheduler.executors.asyncio apscheduler.jobstores.me
 multipart python_multipart
 voice.router voice.lines voice.dispatcher voice.chat voice.tts voice.asr voice.scripts
 voice.persona voice.memory_extractor
-memory.router memory.context memory.extractor memory.history memory.model_router
-memory.neuro_engine memory.profile memory.store
+memory.router memory.associator memory.context memory.extractor memory.history
+memory.model_router memory.neuro_engine memory.profile memory.store
+memory.weights memory.data_curator memory.evaluator memory.trainer memory.training_api
 modules.briefing modules.health modules.life_advisor modules.news_advisor
 modules.reminders modules.shopping_advisor modules.sysadmin modules.task_router
-modules.telemetry modules.cloud_push
+modules.telemetry modules.cloud_push modules.web_search modules.visual_scene
 core.config core.cost core.db core.ws core.runtime_hooks core.settings core.main
+trafilatura
 """.split()
+imports += collect_submodules('trafilatura')
 
 analysis = Analysis(
     [str(root / 'core/backend_entry.py')],
     pathex=[str(root)],
+    datas=collect_data_files('trafilatura'),
     hiddenimports=imports,
     excludes=['pytest', 'ruff', 'tkinter', '_pytest'],
 )

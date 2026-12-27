@@ -131,7 +131,7 @@ export function GlobeCore({
   }, [wakeSignal]);
 
   const info = STATE_COPY[state];
-  const promptOffsetY = Math.round(globeRadius * 0.44);
+  const promptOffsetY = Math.round(globeRadius * 0.58);
   const isDocked = dockSide !== null;
   const activeCx = isDocked && typeof dockCx === 'number' ? dockCx : cx;
   const activeCy = isDocked && typeof dockCy === 'number' ? dockCy : cy;

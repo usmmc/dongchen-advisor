@@ -1,6 +1,7 @@
 import { type FormEvent, type RefObject } from 'react';
 import { TASSEL_SILVER_ART } from '../assets/art';
 import type { CommandDockGeometry } from '../lib/arcGeometry';
+import { soundEngine } from '../lib/soundEngine';
 import { CloseIcon, MicIcon, SendIcon } from './Icons';
 import styles from './CommandDock.module.css';
 
@@ -56,8 +57,15 @@ export function CommandDock({
             className={styles.voiceMicroTrigger}
             data-holding={isHoldingVoice}
             disabled={isUploadingVoice}
-            onPointerDown={onStartVoiceHold}
-            onPointerUp={onFinishVoiceHold}
+            onMouseEnter={() => soundEngine.play('hover')}
+            onPointerDown={() => {
+              soundEngine.play('voice_start');
+              onStartVoiceHold();
+            }}
+            onPointerUp={() => {
+              if (isHoldingVoice) soundEngine.play('voice_stop');
+              onFinishVoiceHold();
+            }}
             onPointerLeave={onFinishVoiceHold}
             onPointerCancel={onFinishVoiceHold}
             aria-label="按住说话，快捷键 Alt 加空格"
@@ -75,7 +83,12 @@ export function CommandDock({
           <button
             type="button"
             className={styles.commandOrbBtn}
-            onClick={onExpand}
+            data-holding={isHoldingVoice}
+            onMouseEnter={() => soundEngine.play('hover')}
+            onClick={() => {
+              soundEngine.play('command_expand');
+              onExpand();
+            }}
             aria-label="展开文本指令输入框（快捷键 /）"
             title="点击展开直条形指令输入框（或按 / 键）"
             style={{
@@ -84,6 +97,14 @@ export function CommandDock({
             }}
           >
             <span className={styles.commandOrbAura} aria-hidden="true" />
+            {isHoldingVoice && (
+              <img
+                src={TASSEL_SILVER_ART.voiceResonanceRing}
+                alt=""
+                aria-hidden="true"
+                className={styles.voiceResonanceImg}
+              />
+            )}
             <img
               src={TASSEL_SILVER_ART.inputDockNode}
               alt=""
@@ -95,7 +116,11 @@ export function CommandDock({
           <button
             type="button"
             className={styles.commandHintTrigger}
-            onClick={onExpand}
+            onMouseEnter={() => soundEngine.play('hover')}
+            onClick={() => {
+              soundEngine.play('command_expand');
+              onExpand();
+            }}
             aria-label="展开文本指令栏"
           >
             <span>输入指令</span>
@@ -116,8 +141,14 @@ export function CommandDock({
             className={styles.linearVoiceBtn}
             data-holding={isHoldingVoice}
             disabled={isUploadingVoice}
-            onPointerDown={onStartVoiceHold}
-            onPointerUp={onFinishVoiceHold}
+            onPointerDown={() => {
+              soundEngine.play('voice_start');
+              onStartVoiceHold();
+            }}
+            onPointerUp={() => {
+              if (isHoldingVoice) soundEngine.play('voice_stop');
+              onFinishVoiceHold();
+            }}
             onPointerLeave={onFinishVoiceHold}
             onPointerCancel={onFinishVoiceHold}
             aria-label="按住说话，快捷键 Alt 加空格"
@@ -152,7 +183,10 @@ export function CommandDock({
           <button
             type="button"
             className={styles.linearCloseBtn}
-            onClick={onCollapse}
+            onClick={() => {
+              soundEngine.play('command_collapse');
+              onCollapse();
+            }}
             aria-label="收起输入框回星核触点"
             title="收起 (Esc)"
           >

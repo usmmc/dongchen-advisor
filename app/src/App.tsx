@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DailyHud } from './components/DailyHud';
 import { UpdateBanner } from './components/UpdateBanner';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
+import { soundEngine } from './lib/soundEngine';
 import { createMockBriefing, createMockHealth } from './mock/demoData';
 import {
   checkCloudUpdate,
   fetchMemoryForest,
+  fetchSettings,
   fetchSystemHealth,
   fetchTodayBriefing,
   fetchVoiceStatus,
@@ -54,6 +56,7 @@ export function App() {
     primedCapsules: number;
     pendingTriggers: number;
   } | null>(null);
+  const [externalMemoryRefreshKey, setExternalMemoryRefreshKey] = useState(0);
   const [bootLoading, setBootLoading] = useState(!demoMode);
   const [bootError, setBootError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>(() =>
@@ -143,12 +146,20 @@ export function App() {
     isLoadingBootRef.current = true;
     setBootLoading(true);
     try {
-      const [h, b, v, forest] = await Promise.all([
+      const [h, b, v, forest, savedSettings] = await Promise.all([
         fetchSystemHealth(),
         fetchTodayBriefing(),
         fetchVoiceStatus(),
-        fetchMemoryForest().catch(() => null)
+        fetchMemoryForest().catch(() => null),
+        fetchSettings().catch(() => null)
       ]);
+      if (savedSettings) {
+        soundEngine.setPreferences({
+          enabled: savedSettings.sfx_enabled,
+          volume: savedSettings.sfx_volume,
+          theme: savedSettings.sfx_theme
+        });
+      }
       setHealth(h);
       setBriefing(b);
       setVoiceStatus(v);
@@ -260,6 +271,27 @@ export function App() {
       onCloudPush: (event) => {
         setCloudPush(event);
         setExternalSubtitle(event.message);
+      },
+      onMemoryUpdated: () => {
+        setExternalMemoryRefreshKey((k) => k + 1);
+        void fetchMemoryForest()
+          .then((forest) => {
+            if (forest?.summary) {
+              setMemoryDiagnostic({
+                activeNeurons: forest.summary.active_neurons,
+                fibers: forest.summary.total_fibers,
+                primedCapsules: forest.summary.primed_capsules,
+                pendingTriggers: forest.summary.pending_triggers
+              });
+            }
+          })
+          .catch(() => {});
+      },
+      onMemoryTrainingUpdated: (evt) => {
+        setExternalMemoryRefreshKey((k) => k + 1);
+        if (evt.promoted) {
+          soundEngine.play('training_done');
+        }
       }
     });
 
@@ -362,6 +394,7 @@ export function App() {
         externalSubtitle={externalSubtitle}
         latestTaskProgress={latestTaskProgress}
         memoryDiagnostic={memoryDiagnostic}
+        externalMemoryRefreshKey={externalMemoryRefreshKey}
         onRetryBootLoad={() => void loadBootData()}
         onDismissReminder={() => setActiveReminder(null)}
         onTriggerDemoReminder={(rem) => setActiveReminder(rem)}

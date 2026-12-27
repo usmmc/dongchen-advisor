@@ -36,13 +36,19 @@
 }
 
 .astrolabeImg,
-.radarImg {
+.radarImg,
+.flareImg {
   position: absolute;
   pointer-events: none;
   object-fit: contain;
   mix-blend-mode: screen;
   opacity: 0;
   will-change: transform, opacity;
+}
+
+.flareImg {
+  z-index: 5;
+  filter: drop-shadow(0 0 28px rgba(188, 232, 255, 0.72));
 }
 
 .astrolabeImg {
@@ -196,6 +202,16 @@
   align-items: center;
   gap: 6px;
   animation: dcSealFade 780ms var(--ease-dock) both;
+}
+
+.sealEmblem {
+  width: 68px;
+  height: 36px;
+  object-fit: contain;
+  mix-blend-mode: screen;
+  opacity: 0.92;
+  margin-bottom: -2px;
+  filter: drop-shadow(0 0 16px rgba(176, 224, 255, 0.62));
 }
 
 .sealTitle {

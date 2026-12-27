@@ -2,6 +2,7 @@ import type {
   AssistantState,
   CloudPushEvent,
   CloudUpdateEvent,
+  MemoryUpdatedEvent,
   ReminderEvent,
   SystemHealthResponse,
   TaskProgressEvent,
@@ -21,6 +22,8 @@ export interface DongchenSocketHandlers {
   onVoiceDispatch?: (event: VoiceDispatchWsEvent, ts: string) => void;
   onCloudUpdate?: (event: CloudUpdateEvent, ts: string) => void;
   onCloudPush?: (event: CloudPushEvent, ts: string) => void;
+  onMemoryUpdated?: (event: MemoryUpdatedEvent, ts: string) => void;
+  onMemoryTrainingUpdated?: (event: Record<string, unknown>, ts: string) => void;
 }
 
 const INITIAL_RETRY_MS = 1000;
@@ -201,6 +204,22 @@ export class DongchenEventSocket {
             this.handlers.onCloudPush?.(payload, envelope.ts);
           }
         }
+        break;
+      }
+      case 'memory_updated': {
+        const payload =
+          envelope.payload && typeof envelope.payload === 'object'
+            ? (envelope.payload as MemoryUpdatedEvent)
+            : {};
+        this.handlers.onMemoryUpdated?.(payload, envelope.ts);
+        break;
+      }
+      case 'memory_training_updated': {
+        const payload =
+          envelope.payload && typeof envelope.payload === 'object'
+            ? (envelope.payload as Record<string, unknown>)
+            : {};
+        this.handlers.onMemoryTrainingUpdated?.(payload, envelope.ts);
         break;
       }
       default:

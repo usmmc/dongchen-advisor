@@ -14,6 +14,7 @@ import {
   createMockTasksList
 } from '../mock/demoData';
 import type {
+  AssociationTraceItem,
   ChatCardItem,
   ChatResponse,
   CloudPushEvent,
@@ -32,10 +33,13 @@ import type {
   LifeRecommendCard,
   LifeRecommendResponse,
   MemoryCategory,
+  MemoryDiagnosticIssue,
   MemoryExportPayload,
   MemoryForestResponse,
   MemoryItem,
   MemoryRecallResponse,
+  MemoryTrainingRunRecord,
+  MemoryTrainingStatusResponse,
   NewsFeedItem,
   NewsFeedResponse,
   NewsSubscription,
@@ -54,6 +58,8 @@ import type {
   TaskRecord,
   TaskTool,
   UserProfile,
+  VisualImageGenerateResponse,
+  VisualScenePayload,
   VoiceAsrError,
   VoiceAsrSuccess,
   VoiceCacheStats,
@@ -64,7 +70,9 @@ import type {
   VoiceTestResponse,
   VoiceTtsResponse,
   VoiceTtsScene,
-  VoiceWarmupResponse
+  VoiceWarmupResponse,
+  WebSearchStatusResponse,
+  WebSourceItem
 } from '../types/dongchen';
 
 export const API_BASE_URL =
@@ -1269,6 +1277,13 @@ function buildBriefingReply(
 
   const replyText = briefing.spokenLines.join('\n');
   const voiceText = briefing.spokenLines.join('').slice(0, 120);
+  const weatherMotif = /雨/.test(briefing.weatherCondition)
+    ? 'rain'
+    : /风/.test(briefing.weatherCondition)
+      ? 'wind'
+      : /云|阴|雾/.test(briefing.weatherCondition)
+        ? 'cloud'
+        : 'sun';
 
   return {
     replyText,
@@ -1279,6 +1294,17 @@ function buildBriefingReply(
       kind: 'info',
       data
     })),
+    visualScene: {
+      kind: 'weather_scene',
+      theme: 'weather',
+      centralLabel: `${briefing.city} · ${briefing.weatherCondition}`,
+      city: briefing.city,
+      condition: briefing.weatherCondition,
+      tempRange: briefing.tempRange,
+      motif: weatherMotif,
+      tip: briefing.clothingTip,
+      takeaways: briefing.spokenLines.slice(0, 3)
+    },
     briefingUpdate: briefing,
     healthUpdate: health
   };
@@ -1300,13 +1326,58 @@ export async function sendChatMessage(
 ): Promise<ChatResponse> {
   if (isDemoMode()) {
     await sleep(650);
-    return buildMockChatReply(message);
+    const mock = buildMockChatReply(message);
+    if (!mock.visualScene) {
+      const q = message.trim();
+      const destMatch = q.match(/(?:去|前往|到)([\u4e00-\u9fa5]{2,8})/);
+      if (/路线|规划|怎么走|半日游/.test(q) || destMatch) {
+        const dest = destMatch?.[1] || '曲靖';
+        mock.visualScene = {
+          kind: 'route_map',
+          theme: 'route',
+          centralLabel: `昆明 → ${dest} 行程拓扑`,
+          origin: '昆明',
+          destination: dest,
+          modes: [
+            { name: '高铁', label: '高铁优先', time: '35-55 分钟', cost: '约 60 元', detail: `昆明南 → ${dest}北站直达` },
+            { name: '自驾', label: '高速直达', time: '约 1.8 小时', cost: '油费/过路约 110 元', detail: '杭瑞高速全程顺行' }
+          ],
+          associations: [
+            { type: 'implicit_origin', label: '居住地自动联想', from: '常驻昆明', to: `昆明 → ${dest}`, reason: `已自动关联居住地昆明作为出发点` }
+          ],
+          mapUrl: `https://surl.amap.com/?q=${encodeURIComponent(`昆明 到 ${dest}`)}`
+        };
+      } else {
+        mock.visualScene = {
+          kind: 'constellation',
+          theme: 'mind',
+          centralLabel: q.slice(0, 28) || '东辰全息洞察',
+          memoryNodes: [{ label: '常驻昆明', type: 'residence_city' }, { label: '不吃香菜', type: 'taboo' }],
+          inferences: [{ label: '上下文联想', reason: '已结合用户长期画像与近期日程推演' }],
+          takeaways: [mock.voiceText]
+        };
+      }
+    }
+    return mock;
   }
 
   const q = message.trim();
 
+  // 显式「记住 / 备忘」或「路线/出行规划」请求必须直达 /api/chat，严禁被天气/待办/消费/办事本地快捷分支误拦截
+  const isRememberRequest =
+    /(?:帮我|请|给我|你)?(?:记住|记一下|记下来|记录一下|别忘了|备忘)/.test(q) &&
+    !/(?:还记得|记不记得|记住什么|记了什么|记得什么)/.test(q);
+  const isRouteRequest =
+    /(?:规划|安排).{0,12}(?:路线|行程|路径|游玩|怎么走)|(?:路线|路径|出行|交通)(?:规划|推荐|安排)|怎么(?:走|去|坐车|换乘)|半日游|一日游|自驾路线|地铁换乘|(?:我要去|想去|打算去|准备去|去一趟|前往)[\u4e00-\u9fa5]{2,10}/.test(
+      q
+    );
+
   // 1. 简报 / 天气 / 硬件自检
-  if (/简报|天气|气温|穿什么|自检|硬件|系统状态|本机状态/.test(q)) {
+  if (
+    !isRememberRequest &&
+    !isRouteRequest &&
+    /简报|天气|气温|穿什么|自检|硬件|系统状态|本机状态/.test(q)
+  ) {
     const [briefing, health] = await Promise.all([
       fetchTodayBriefing(),
       fetchSystemHealth()
@@ -1315,7 +1386,11 @@ export async function sendChatMessage(
   }
 
   // 2. 语音状态 / 成本账本
-  if (/额度|费用|账本|语音状态|缓存|tts|asr/i.test(q)) {
+  if (
+    !isRememberRequest &&
+    !isRouteRequest &&
+    /额度|费用|账本|语音状态|缓存|tts|asr/i.test(q)
+  ) {
     const [cost, voice] = await Promise.all([fetchCostSummary(), fetchVoiceStatus()]);
     const cards: RichChatCard[] = [
       {
@@ -1348,7 +1423,7 @@ export async function sendChatMessage(
   }
 
   // 3. 创建提醒
-  const reminderIntent = parseCreateReminderIntent(q);
+  const reminderIntent = !isRememberRequest && !isRouteRequest ? parseCreateReminderIntent(q) : null;
   if (reminderIntent) {
     const target = new Date(Date.now() + reminderIntent.delaySeconds * 1000);
     const created = await createReminder({
@@ -1388,7 +1463,7 @@ export async function sendChatMessage(
   }
 
   // 4. 查看提醒列表
-  if (/查看提醒|提醒列表|有什么提醒|待办|日程/.test(q)) {
+  if (!isRememberRequest && !isRouteRequest && /查看提醒|提醒列表|有什么提醒|待办|日程/.test(q)) {
     const list = await fetchReminders();
     const richCards: RichChatCard[] =
       list.length > 0
@@ -1428,7 +1503,7 @@ export async function sendChatMessage(
   }
 
   // 5. 消费比价 / 订酒店 / 订票（只建议不代付）
-  const shoppingScene = detectShoppingScene(q);
+  const shoppingScene = !isRememberRequest && !isRouteRequest ? detectShoppingScene(q) : null;
   if (shoppingScene) {
     const budget = extractBudget(q);
     const advised = await requestShoppingAdvise({
@@ -1445,12 +1520,24 @@ export async function sendChatMessage(
         kind: 'shopping',
         data: card,
         disclaimer: advised.disclaimer
-      }))
+      })),
+      visualScene: {
+        kind: 'comparison',
+        theme: 'compare',
+        centralLabel: `${q.slice(0, 24)} · 三档对比`,
+        items: advised.cards.map((card) => ({
+          name: card.name,
+          price: card.reference_price,
+          pro: card.pros,
+          con: card.cons,
+          url: card.search_links[0]?.url || ''
+        }))
+      }
     };
   }
 
   // 6. 受控办事任务（Tier 2 弹出内联确认卡，绝不未经确认启动 CLI）
-  const taskMatch = detectTaskRequest(q);
+  const taskMatch = !isRememberRequest && !isRouteRequest ? detectTaskRequest(q) : null;
   if (taskMatch) {
     const taskRes = await createTask(taskMatch);
     if (taskRes.tier === 'tier2' && taskRes.pending_task) {
@@ -1464,7 +1551,7 @@ export async function sendChatMessage(
     }
   }
 
-  // 7. 陪聊与综合意图：走 POST /api/chat（含记忆注入、自动记事、双版输出及业务卡片）
+  // 7. 陪聊与综合意图：走 POST /api/chat（含主动联想、联网搜索、记忆同步、双版输出及全息视觉场景）
   const raw = await fetchJson<{
     reply_text?: string;
     voice_text?: string;
@@ -1476,6 +1563,9 @@ export async function sendChatMessage(
     degraded?: boolean;
     reason?: string | null;
     model?: string | null;
+    visual_scene?: VisualScenePayload | null;
+    associations?: AssociationTraceItem[];
+    web_sources?: WebSourceItem[];
   }>('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1490,14 +1580,18 @@ export async function sendChatMessage(
   // 若用户询问吃喝玩乐/路线，而聊天接口未附带生活卡片，则自动补充调用 /api/modules/life/recommend
   if (
     richCards.length === 0 &&
-    (intent === 'food' || /去哪玩|怎么走|路线|吃什么|吃啥|晚餐|午餐|早餐|夜宵/.test(q))
+    (intent === 'food' ||
+      intent === 'route' ||
+      isRouteRequest ||
+      /去哪玩|怎么走|路线|吃什么|吃啥|晚餐|午餐|早餐|夜宵/.test(q))
   ) {
     try {
-      const category: 'food' | 'play' | 'route' = /怎么走|路线|地铁|公交/.test(q)
-        ? 'route'
-        : /去哪玩|周末|公园|逛/.test(q)
-          ? 'play'
-          : 'food';
+      const category: 'food' | 'play' | 'route' =
+        intent === 'route' || isRouteRequest || /怎么走|路线|地铁|公交|规划/.test(q)
+          ? 'route'
+          : /去哪玩|周末|公园|逛/.test(q)
+            ? 'play'
+            : 'food';
       const life = await requestLifeRecommend({
         query: q,
         budget: extractBudget(q),
@@ -1547,6 +1641,15 @@ export async function sendChatMessage(
       ? raw.model
       : '陪聊引擎';
 
+  const fallbackScene: VisualScenePayload = {
+    kind: 'constellation',
+    theme: Array.isArray(raw.web_sources) && raw.web_sources.length > 0 ? 'mind' : 'life',
+    centralLabel: q.slice(0, 32),
+    associations: Array.isArray(raw.associations) ? raw.associations : [],
+    web_sources: Array.isArray(raw.web_sources) ? raw.web_sources : [],
+    takeaways: [voiceText]
+  };
+
   return {
     replyText,
     voiceText,
@@ -1555,8 +1658,44 @@ export async function sendChatMessage(
     intent,
     richCards,
     newMemories: Array.isArray(raw.new_memories) ? raw.new_memories : [],
-    pendingConfirmation: raw.pending_confirmation ?? null
+    pendingConfirmation: raw.pending_confirmation ?? null,
+    visualScene: raw.visual_scene ?? fallbackScene,
+    associations: Array.isArray(raw.associations) ? raw.associations : [],
+    webSources: Array.isArray(raw.web_sources) ? raw.web_sources : []
   };
+}
+
+/* ===== v0.4.0 联网搜索与全息意境可视化 API ===== */
+
+export async function fetchWebSearchStatus(): Promise<WebSearchStatusResponse> {
+  if (isDemoMode()) {
+    return {
+      enabled: true,
+      zero_key_available: true,
+      trafilatura_available: true,
+      bocha_configured: false,
+      searxng_configured: false,
+      providers: ['so360', 'bing', 'baidu']
+    };
+  }
+  return fetchJson<WebSearchStatusResponse>('/api/search/status');
+}
+
+export async function requestVisualSceneImage(
+  prompt: string
+): Promise<VisualImageGenerateResponse> {
+  if (isDemoMode()) {
+    return { ok: false, reason: 'demo_mode' };
+  }
+  const res = await fetchJson<VisualImageGenerateResponse>('/api/visual/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt })
+  });
+  if (res.ok && res.image_url && !/^https?:\/\//i.test(res.image_url)) {
+    res.image_url = `${API_BASE_URL}${res.image_url.startsWith('/') ? res.image_url : `/${res.image_url}`}`;
+  }
+  return res;
 }
 
 /* ===== v0.3.0 神经时态认知记忆森林 & TTS 冷启动缓存 API ===== */
@@ -1755,4 +1894,288 @@ export async function pruneVoiceCache(maxMb = 200): Promise<Record<string, unkno
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ max_mb: maxMb })
   });
+}
+
+/* ===== v0.5.0 全自动高强度记忆训练与问题自检 API ===== */
+
+export async function fetchMemoryTrainingStatus(): Promise<MemoryTrainingStatusResponse> {
+  if (isDemoMode()) {
+    const now = new Date().toISOString();
+    return {
+      auto_train_enabled: true,
+      intensity: 'high',
+      interval_min: 15,
+      active_weight_version: 2,
+      pruning_threshold: 0.055,
+      hop2_decay: 0.58,
+      latest_metrics: {
+        recall_at_5: 0.968,
+        mrr: 0.941,
+        implicit_slot_acc: 0.955,
+        taboo_safety_rate: 1.0,
+        live_probe_pass_rate: 0.96,
+        composite_score: 0.962,
+        total_cases: 64
+      },
+      total_issues_found: 4,
+      total_issues_fixed: 4,
+      episodes_total: 18,
+      recent_issues: [
+        {
+          id: 'demo-iss-1',
+          issue_type: 'entity_alias',
+          severity: 'medium',
+          description: '检测到别名「春城」与核心锚点「昆明」分散建边',
+          fix_action: '已归一至实体「昆明」并合并跨图谱纤维',
+          status: 'fixed',
+          created_at: now,
+          resolved_at: now
+        },
+        {
+          id: 'demo-iss-2',
+          issue_type: 'recall_blind_spot',
+          severity: 'high',
+          description: '对抗自检发现隐式出发地查询召回排序偏低',
+          fix_action: '已补齐实体桥并经 Pairwise LTR 训练提升权重',
+          status: 'fixed',
+          created_at: now,
+          resolved_at: now
+        }
+      ],
+      recent_runs: [
+        {
+          id: 'demo-run-1',
+          mode: 'auto',
+          status: 'completed',
+          issues_found: 4,
+          issues_fixed: 4,
+          episodes_used: 18,
+          epochs: 10,
+          promoted: true,
+          weight_version: 2,
+          summary: '自动修复 4 项记忆隐患并通过 64 项黄金基准影子验证（忌口安全 100%）',
+          started_at: now,
+          completed_at: now
+        }
+      ]
+    };
+  }
+  const raw = await fetchJson<Record<string, unknown>>('/api/memory/training/status');
+  const activeBundle = (raw.active_bundle ?? {}) as Record<string, unknown>;
+  const latestRun = (raw.latest_run ?? null) as Record<string, unknown> | null;
+  const rawRuns = Array.isArray(raw.recent_runs)
+    ? raw.recent_runs
+    : Array.isArray(raw.runs)
+      ? raw.runs
+      : [];
+  const rawIssues = Array.isArray(raw.recent_issues)
+    ? raw.recent_issues
+    : Array.isArray(raw.issues)
+      ? raw.issues
+      : [];
+  const rawBench = (raw.latest_metrics ?? raw.latest_benchmark ?? null) as Record<
+    string,
+    unknown
+  > | null;
+  const rawLive = (raw.latest_live_probes ?? null) as Record<string, unknown> | null;
+  const latestMetrics = rawBench
+    ? {
+        recall_at_5:
+          typeof rawBench.recall_at_5 === 'number' ? rawBench.recall_at_5 : undefined,
+        mrr: typeof rawBench.mrr === 'number' ? rawBench.mrr : undefined,
+        implicit_slot_acc:
+          typeof rawBench.implicit_slot_acc === 'number'
+            ? rawBench.implicit_slot_acc
+            : undefined,
+        taboo_safety_rate:
+          typeof rawBench.taboo_safety_rate === 'number'
+            ? rawBench.taboo_safety_rate
+            : undefined,
+        dormant_wakeup_acc:
+          typeof rawBench.dormant_wakeup_acc === 'number'
+            ? rawBench.dormant_wakeup_acc
+            : undefined,
+        composite_score:
+          typeof rawBench.composite_score === 'number'
+            ? rawBench.composite_score
+            : undefined,
+        total_cases:
+          typeof rawBench.total_cases === 'number' ? rawBench.total_cases : undefined,
+        live_probe_pass_rate:
+          typeof rawBench.live_probe_pass_rate === 'number'
+            ? rawBench.live_probe_pass_rate
+            : typeof rawLive?.pass_rate === 'number'
+              ? rawLive.pass_rate
+              : undefined,
+        live_blind_spots:
+          typeof rawBench.live_blind_spots === 'number'
+            ? rawBench.live_blind_spots
+            : Array.isArray(rawLive?.blind_spots)
+              ? rawLive.blind_spots.length
+              : undefined
+      }
+    : null;
+
+  const recentRuns = rawRuns.map((entry) => {
+    const r = entry as Record<string, unknown>;
+    return {
+      id: String(r.id ?? ''),
+      mode: String(r.mode ?? 'auto'),
+      status: String(r.status ?? 'completed'),
+      issues_found: Number(r.issues_found ?? 0),
+      issues_fixed: Number(r.issues_fixed ?? 0),
+      episodes_used: Number(r.episodes_used ?? 0),
+      epochs: Number(r.epochs ?? 0),
+      promoted: Boolean(r.promoted),
+      weight_version:
+        typeof r.weight_version === 'number' ? r.weight_version : null,
+      rolled_back_from:
+        typeof r.rolled_back_from === 'number' ? r.rolled_back_from : null,
+      summary: typeof r.summary === 'string' ? r.summary : null,
+      started_at: String(r.started_at ?? ''),
+      completed_at: typeof r.completed_at === 'string' ? r.completed_at : null
+    };
+  });
+
+  const recentIssues = rawIssues.map((entry) => {
+    const i = entry as Record<string, unknown>;
+    let neuronIds: string[] = [];
+    if (Array.isArray(i.neuron_ids)) {
+      neuronIds = i.neuron_ids.map(String);
+    } else if (typeof i.neuron_ids_json === 'string') {
+      try {
+        const parsed = JSON.parse(i.neuron_ids_json);
+        if (Array.isArray(parsed)) neuronIds = parsed.map(String);
+      } catch {
+        neuronIds = [];
+      }
+    }
+    return {
+      id: String(i.id ?? ''),
+      run_id: typeof i.run_id === 'string' ? i.run_id : null,
+      issue_type: String(i.issue_type ?? 'unknown'),
+      severity: String(i.severity ?? 'medium'),
+      neuron_ids: neuronIds,
+      description: String(i.description ?? ''),
+      root_cause: typeof i.root_cause === 'string' ? i.root_cause : null,
+      fix_action: typeof i.fix_action === 'string' ? i.fix_action : null,
+      status: String(i.status ?? 'open'),
+      created_at: String(i.created_at ?? ''),
+      resolved_at: typeof i.resolved_at === 'string' ? i.resolved_at : null
+    };
+  });
+
+  const issueCounts = (raw.issue_counts ?? {}) as Record<string, number>;
+  const totalFound =
+    typeof raw.total_issues_found === 'number'
+      ? raw.total_issues_found
+      : Object.values(issueCounts).reduce((a, b) => a + Number(b || 0), 0);
+  const totalFixed =
+    typeof raw.total_issues_fixed === 'number'
+      ? raw.total_issues_fixed
+      : recentIssues.filter(
+          (item) => item.status === 'fixed' || item.status === 'resolved'
+        ).length;
+
+  return {
+    auto_train_enabled:
+      typeof raw.auto_train_enabled === 'boolean' ? raw.auto_train_enabled : true,
+    intensity: String(raw.intensity ?? latestRun?.mode ?? 'high'),
+    interval_min: typeof raw.interval_min === 'number' ? raw.interval_min : 15,
+    active_weight_version:
+      typeof raw.active_weight_version === 'number'
+        ? raw.active_weight_version
+        : Number(activeBundle.version ?? 0),
+    active_weights:
+      (raw.active_weights ?? activeBundle.weights) as Record<string, number> | undefined,
+    pruning_threshold:
+      typeof raw.pruning_threshold === 'number'
+        ? raw.pruning_threshold
+        : typeof activeBundle.pruning_threshold === 'number'
+          ? activeBundle.pruning_threshold
+          : undefined,
+    hop2_decay:
+      typeof raw.hop2_decay === 'number'
+        ? raw.hop2_decay
+        : typeof activeBundle.hop2_decay === 'number'
+          ? activeBundle.hop2_decay
+          : undefined,
+    latest_metrics: latestMetrics,
+    issue_counts: issueCounts,
+    total_issues_found: totalFound,
+    total_issues_fixed: totalFixed,
+    recent_issues: recentIssues,
+    recent_runs: recentRuns,
+    episodes_total:
+      typeof raw.episodes_total === 'number'
+        ? raw.episodes_total
+        : Number(latestRun?.episodes_used ?? 0)
+  };
+}
+
+export async function triggerMemoryTrainingRun(options?: {
+  intensity?: 'high' | 'balanced' | 'eco';
+  epochs?: number;
+}): Promise<MemoryTrainingRunRecord & Record<string, unknown>> {
+  if (isDemoMode()) {
+    const now = new Date().toISOString();
+    return {
+      id: `demo-run-${Date.now()}`,
+      mode: 'manual',
+      status: 'completed',
+      issues_found: 2,
+      issues_fixed: 2,
+      episodes_used: 18,
+      epochs: options?.epochs ?? 10,
+      promoted: true,
+      weight_version: 3,
+      summary: '高强度全量体检与训练完成：修复 2 项隐患，Recall@5 达 97.2%，忌口安全 100%',
+      started_at: now,
+      completed_at: now
+    };
+  }
+  return fetchJson<MemoryTrainingRunRecord & Record<string, unknown>>(
+    '/api/memory/training/run',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options ?? { intensity: 'high' })
+    }
+  );
+}
+
+export async function rollbackMemoryWeights(options?: {
+  version?: number;
+  run_id?: string;
+}): Promise<{ ok: boolean; active_weight_version?: number; message?: string }> {
+  if (isDemoMode()) {
+    return { ok: true, active_weight_version: options?.version ?? 1, message: '已回滚至历史权重版本' };
+  }
+  const raw = await fetchJson<{
+    ok: boolean;
+    version?: number;
+    active_weight_version?: number;
+    rolled_back_from?: number | null;
+    message?: string;
+  }>('/api/memory/training/rollback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options ?? {})
+  });
+  return {
+    ok: Boolean(raw.ok),
+    active_weight_version: raw.active_weight_version ?? raw.version,
+    message: raw.message
+  };
+}
+
+export async function fetchMemoryDiagnostics(limit = 30): Promise<MemoryDiagnosticIssue[]> {
+  if (isDemoMode()) {
+    const st = await fetchMemoryTrainingStatus();
+    return st.recent_issues;
+  }
+  const raw = await fetchJson<
+    MemoryDiagnosticIssue[] | { issues?: MemoryDiagnosticIssue[]; count?: number }
+  >(`/api/memory/diagnostics?limit=${encodeURIComponent(String(limit))}`);
+  return Array.isArray(raw) ? raw : Array.isArray(raw.issues) ? raw.issues : [];
 }

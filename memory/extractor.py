@@ -22,8 +22,21 @@ QUESTION_MARKERS = (
 HEDGE_MARKERS = (
     "如果", "假如", "要是", "万一", "可能", "也许", "听说", "别人", "不是", "不想", "不打算"
 )
+REMEMBER_PREFIX = re.compile(
+    r"^(?:帮我记住|请记住|给我记住|你记住|记住|帮我记一下|帮我记下来|"
+    r"记一下|记下来|记录一下|备忘|别忘了)\s*[:：,，]?\s*"
+)
+POLITE_ENDING = re.compile(r"[\s，,。！？!?]*?(?:好吗|好不好|可以吗|行吗|行不行)[。！？!?]*$")
+EXPLICIT_CATEGORY_RULES = (
+    ("taboo", re.compile(r"忌口|过敏|不吃|不喝")),
+    ("preference", re.compile(r"喜欢|爱吃|爱喝|偏好|习惯")),
+    ("date", re.compile(r"生日|纪念日")),
+    ("event", re.compile(r"明天|下周|周[一二三四五六日天]|开会|出差|体检|预约|面试|考试|旅行|买|取|交")),
+)
 
 RULES = (
+    (re.compile(r"(公司位于)([一-龥A-Za-z0-9]{1,20})"), "fact", 3, "{0}{1}"),
+    (re.compile(r"(平时)(开车|骑车|坐地铁|坐公交)"), "fact", 3, "{0}{1}"),
     (
         re.compile(
             rf"(?:我|俺|咱|本人)?(?:现在|最近|一直|平时|通常|都|已经|开始)?"
@@ -50,7 +63,7 @@ RULES = (
     ),
     (
         re.compile(
-            rf"(?:我|俺|咱|本人)?(?:现在|目前|一直|已经)?(住在|定居在|生活在|家在)({OBJECT})"
+            rf"(?:我|俺|咱|本人)?(?:现在|目前|一直|已经)?(住在|居住于|居住在|定居在|生活在|家在|常住|常驻|现居)({OBJECT})"
         ),
         "fact",
         3,
@@ -78,6 +91,10 @@ def _norm(text: Any) -> str:
 
 
 def _is_question(text: str) -> bool:
+    # Explicit remember commands can end with a polite question form. They are
+    # instructions to save a fact, unlike recall questions such as "还记得吗".
+    if _explicit_remember(text):
+        return False
     return any(marker in text for marker in QUESTION_MARKERS)
 
 
@@ -92,7 +109,28 @@ def _clean_object(value: str) -> str:
     return obj
 
 
+def _explicit_remember(clause: str) -> str:
+    text = str(clause or "").strip()
+    text = POLITE_ENDING.sub("", text).strip()
+    match = REMEMBER_PREFIX.match(text)
+    if not match:
+        return ""
+    return text[match.end():].strip(" \t:：,，。！？!?")
+
+
 def _candidates(clause: str) -> list[tuple[str, str, int]]:
+    if _is_question(clause):
+        return []
+    explicit = _explicit_remember(clause)
+    if explicit:
+        if len(explicit) < 2:
+            return []
+        category = next(
+            (name for name, pattern in EXPLICIT_CATEGORY_RULES if pattern.search(explicit)),
+            "fact",
+        )
+        return [(category, explicit[:MAX_CONTENT], 5 if category in {"taboo", "date"} else 4)]
+
     found: list[tuple[str, str, int]] = []
     for pattern, category, importance, template in RULES:
         if category == "preference" and NEGATIVE_PREFERENCE.search(clause):
@@ -138,3 +176,31 @@ def _duplicate(category: str, content: str, existing: list[dict[str, Any]]) -> b
         if needle == other or needle in other or other in needle:
             return True
     return False
+
+
+RESIDENCE = r"(?:住在|居住于|居住在|定居在|定居到|生活在|家在|常住|常驻|现居|搬到|迁到)"
+
+
+def clean_place(text: str) -> str:
+    return re.split(r"[，,。！？?\s]|工作|上班|生活|已经|平时|每天|准备|打算|一日游|半日游|旅游|旅行|攻略|怎么|游玩|天气|气温|如何|交通|路线|行程|安排|出发|玩|看看|高铁|自驾|定居|的|了", text)[0].strip()
+
+
+def extract_core_anchor_updates(text: str) -> dict:
+    if _is_question(text) or _hedged(text):
+        return {}
+    updates = {}
+    match = re.search(RESIDENCE + r"(?:在)?([一-龥A-Za-z·]{1,24})", text)
+    if match and (place := clean_place(match[1])):
+        updates["residence_city"] = place.rstrip("市区县")
+    match = re.search(r"在([一-龥A-Za-z·]{1,24}?)(?:工作|上班)|公司位于([一-龥A-Za-z·]{1,24})", text)
+    if match:
+        updates["workplace"] = clean_place(match[1] or match[2])
+    match = re.search(r"(?:平时|通勤|每天)?(开车|骑车|坐地铁|坐公交)", text)
+    if match:
+        updates["commute_mode"] = match[1]
+    for category, content, _ in _candidates(text):
+        if category == "taboo":
+            updates["taboo"] = content
+        elif category == "preference":
+            updates["dietary_preference"] = content
+    return updates

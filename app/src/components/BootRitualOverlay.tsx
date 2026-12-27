@@ -7,6 +7,7 @@ import {
   type DiagnosticStation,
   mountBootCanvas
 } from '../lib/bootChoreography';
+import { soundEngine } from '../lib/soundEngine';
 import styles from './BootRitualOverlay.module.css';
 
 interface BootRitualOverlayProps {
@@ -42,8 +43,11 @@ export function BootRitualOverlay({
   const ctrlRef = useRef<BootChoreographyController | null>(null);
   const astrolabeRef = useRef<HTMLImageElement | null>(null);
   const radarRef = useRef<HTMLImageElement | null>(null);
+  const flareRef = useRef<HTMLImageElement | null>(null);
   const lastUiSyncRef = useRef(0);
   const wasScanningRef = useRef(false);
+  const lockedStationsRef = useRef<Set<string>>(new Set());
+  const radarSoundPlayedRef = useRef(false);
 
   const callbacksRef = useRef({
     onGlobeAssemble,
@@ -63,6 +67,9 @@ export function BootRitualOverlay({
   useEffect(() => {
     if (!active || !canvasRef.current) return;
     wasScanningRef.current = false;
+    lockedStationsRef.current.clear();
+    radarSoundPlayedRef.current = false;
+    soundEngine.startBootActSingularity();
 
     const ctrl = mountBootCanvas(
       canvasRef.current,
@@ -74,12 +81,16 @@ export function BootRitualOverlay({
         height: layout.height
       },
       {
-        onGlobeAssemble: () => callbacksRef.current.onGlobeAssemble(),
+        onGlobeAssemble: () => {
+          soundEngine.playBootActAssembly();
+          callbacksRef.current.onGlobeAssemble();
+        },
         onLockIn: () => {
           if (wasScanningRef.current) {
             wasScanningRef.current = false;
             callbacksRef.current.onDiagnosticScanChange(false, 0);
           }
+          soundEngine.playBootCoreOnline();
           callbacksRef.current.onLockIn();
         },
         onComplete: () => {
@@ -87,10 +98,24 @@ export function BootRitualOverlay({
             wasScanningRef.current = false;
             callbacksRef.current.onDiagnosticScanChange(false, 0);
           }
+          soundEngine.stopBootSequence();
           callbacksRef.current.onComplete();
         },
         onFrame: (state) => {
           // 60fps imperative DOM transforms for tken.lol transparent art layers
+          if (flareRef.current) {
+            // Peak supernova flare around t = 0.78s (progress ~0.12)
+            const tSec = state.progress * 6.45;
+            if (tSec >= 0.68 && tSec <= 1.48) {
+              const p = (tSec - 0.68) / 0.8;
+              const env = p < 0.16 ? p / 0.16 : Math.pow(1 - (p - 0.16) / 0.84, 2.2);
+              const sc = 0.36 + p * 1.18;
+              flareRef.current.style.opacity = Math.max(0, Math.min(1, env * 0.96)).toFixed(3);
+              flareRef.current.style.transform = `translate3d(-50%, -50%, 0) scale(${sc.toFixed(3)}) rotate(${(p * 18).toFixed(1)}deg)`;
+            } else {
+              flareRef.current.style.opacity = '0';
+            }
+          }
           if (astrolabeRef.current) {
             const scale = state.astrolabeScale.toFixed(4);
             const rot = state.astrolabeRotationDeg.toFixed(2);
@@ -107,6 +132,21 @@ export function BootRitualOverlay({
           }
 
           const scanning = state.act === 'diagnostic';
+          if (scanning && !radarSoundPlayedRef.current) {
+            radarSoundPlayedRef.current = true;
+            soundEngine.playBootRadarStart();
+          }
+          if (scanning) {
+            state.stations.forEach((st, idx) => {
+              if (
+                (st.status === 'ok' || st.status === 'warn' || st.status === 'error') &&
+                !lockedStationsRef.current.has(st.id)
+              ) {
+                lockedStationsRef.current.add(st.id);
+                soundEngine.playBootStationLock(idx, st.status);
+              }
+            });
+          }
           if (scanning || wasScanningRef.current) {
             wasScanningRef.current = scanning;
             callbacksRef.current.onDiagnosticScanChange(scanning, state.sweepAngleRad);
@@ -130,6 +170,7 @@ export function BootRitualOverlay({
     ctrlRef.current = ctrl;
 
     return () => {
+      soundEngine.stopBootSequence();
       if (wasScanningRef.current) {
         wasScanningRef.current = false;
         callbacksRef.current.onDiagnosticScanChange(false, 0);
@@ -159,6 +200,7 @@ export function BootRitualOverlay({
 
   const astrolabeSize = Math.round(layout.globeRadius * 2.58);
   const radarSize = Math.round(layout.globeRadius * 2.74);
+  const flareSize = Math.round(layout.globeRadius * 3.15);
   const act = uiState?.act ?? 'singularity';
   const showStations = act === 'diagnostic' || act === 'lockin';
   const progressPct = Math.round((uiState?.progress ?? 0) * 100);
@@ -182,6 +224,21 @@ export function BootRitualOverlay({
     >
       {/* 暗夜入场帷幕：奇点汇聚期深邃聚焦，进入自检后自然淡透让 2.5D 球体主视觉浮现 */}
       <div className={styles.backdrop} data-act={act} aria-hidden="true" />
+
+      {/* Act I 奇点爆发超新星流苏银星芒（60fps GPU 临界瞬爆） */}
+      <img
+        ref={flareRef}
+        src={TASSEL_SILVER_ART.bootSingularityFlare}
+        alt=""
+        aria-hidden="true"
+        className={styles.flareImg}
+        style={{
+          left: `${layout.cx}px`,
+          top: `${layout.cy}px`,
+          width: `${flareSize}px`,
+          height: `${flareSize}px`
+        }}
+      />
 
       {/* tken.lol 精密刻度冰银星盘外环（60fps GPU 旋转缩放） */}
       <img
@@ -258,9 +315,15 @@ export function BootRitualOverlay({
           className={styles.onlineSeal}
           style={{
             left: `${layout.cx}px`,
-            top: `${Math.round(layout.cy + layout.globeRadius * 1.18)}px`
+            top: `${Math.round(layout.cy + layout.globeRadius * 1.12)}px`
           }}
         >
+          <img
+            src={TASSEL_SILVER_ART.bootCoreSealEmblem}
+            alt=""
+            aria-hidden="true"
+            className={styles.sealEmblem}
+          />
           <span className={styles.sealTitle}>DONGCHEN // CORE ONLINE</span>
           <img
             src={TASSEL_SILVER_ART.somaFilamentBar}
@@ -276,7 +339,11 @@ export function BootRitualOverlay({
       <button
         type="button"
         className={styles.skipBtn}
-        onClick={() => ctrlRef.current?.skip()}
+        onClick={() => {
+          soundEngine.play('click');
+          soundEngine.stopBootSequence();
+          ctrlRef.current?.skip();
+        }}
       >
         跳过自检
       </button>

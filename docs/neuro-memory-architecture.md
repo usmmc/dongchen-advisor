@@ -131,3 +131,23 @@
 - A-MEM 门控预热胶囊命中、`tree_version` 自动失效与旧节点标签演化；
 - Letta Sleep-Time 六阶段巩固（向量回填、漂移衰减、>40 节点自动分叉子树、习惯模式与跨领域预判）；
 - Mem0 主动触发器意愿度计算、打扰成本更新与端到端 HTTP API 契约验证。
+
+
+---
+
+## v0.5.0 演进：全自动高强度训练与持续数据自愈闭环
+
+在 v0.3.0 五层认知图谱与 v0.4.0 实体桥/核心锚点自动联想的基础上，v0.5.0 将所有静态检索与扩散参数升级为**可在线微调 + 后台高强度全自动巡检优化**的自学习体系（纯 Python + SQLite 实现，零 PyTorch 重依赖）：
+
+1. **6 张训练与自检扩展表**（`core/db.py`）：
+   - `mem_recall_episodes`：记录每轮对话的 10 维召回特征快照与隐式反馈奖励；
+   - `mem_learned_weights`：版本化保存 10 维排序权重、领域路由偏置、扩散剪枝阈值与第 2 跳衰减系数；
+   - `mem_training_runs`：记录每次高强度训练的前后指标、修复隐患数、晋升/回滚审计；
+   - `mem_diagnostic_issues`：记录自动发现与自愈的记忆问题清单；
+   - `mem_entity_aliases` / `mem_idf_stats`：持久化动态实体别名归一表与语料 IDF 词权表。
+2. **7 类记忆隐患自动巡检与修复**（`memory/data_curator.py`）：
+   - `contradiction`、`near_duplicate`、`entity_alias`、`orphan_neuron`、`noisy_extraction`、`stale_artifact`、`episodic_crystallization`。
+3. **高强度训练与影子门禁**（`memory/trainer.py`, `memory/evaluator.py`）：
+   - 对话后后台采集纠偏/采纳隐式奖励并执行在线 Pairwise Logistic + 赫布突触可塑性（STDP）更新；
+   - 后台每 15 分钟自动执行高强度巡检与 10 轮 AdaGrad 排序优化 + 对抗盲区自动补桥修复；
+   - 每次晋升均需通过 **64 项中文黄金评测集 + 真实库对抗探针** 的影子 A/B 验收，强制满足 **忌口安全率 = 100%** 且综合分不降，支持随时一键回滚至历史验证权重版本。

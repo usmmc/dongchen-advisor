@@ -150,7 +150,7 @@
   z-index: 5;
 }
 
-/* 地球仪表面一次性「唤醒东辰」纯文字悬浮提示 */
+/* 地球仪下缘一次性「唤醒东辰」高对比光学冰银胶囊 */
 .wakeOverlay {
   position: absolute;
   left: 50%;
@@ -163,52 +163,65 @@
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 32px;
-  padding: 2px 6px;
-  border-radius: 0;
-  border: 0;
-  background: transparent;
+  padding: 5px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 228, 255, 0.34);
+  background: linear-gradient(
+    180deg,
+    rgba(8, 14, 26, 0.84) 0%,
+    rgba(4, 8, 16, 0.92) 100%
+  );
+  backdrop-filter: blur(10px) saturate(1.2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow:
+    0 6px 22px rgba(2, 5, 12, 0.72),
+    0 0 18px rgba(130, 198, 255, 0.22),
+    inset 0 1px 0 rgba(235, 246, 255, 0.24);
   color: var(--hud-silver-arc);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   white-space: nowrap;
-  text-shadow:
-    0 2px 14px rgba(8, 10, 15, 0.98),
-    0 0 18px rgba(220, 234, 255, 0.45);
+  text-shadow: 0 1px 8px rgba(4, 8, 16, 0.96);
   transition:
     color var(--motion-duration-micro) var(--motion-ease-standard),
-    transform 260ms var(--motion-ease-emerge),
-    text-shadow 260ms var(--motion-ease-standard);
+    border-color 240ms var(--motion-ease-standard),
+    box-shadow 260ms var(--motion-ease-standard),
+    transform 260ms var(--motion-ease-emerge);
 }
 
 .wakePromptBtn:hover {
   color: #ffffff;
-  transform: scale(1.12);
-  text-shadow:
-    0 2px 14px rgba(8, 10, 15, 0.98),
-    0 0 16px rgba(235, 245, 255, 0.85),
-    0 0 32px rgba(115, 186, 255, 0.52);
+  border-color: rgba(215, 240, 255, 0.72);
+  transform: scale(1.06);
+  box-shadow:
+    0 8px 26px rgba(2, 5, 12, 0.78),
+    0 0 26px rgba(135, 204, 255, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
 .wakePromptBtn:active {
-  transform: scale(1.04);
+  transform: scale(1.01);
 }
 
 .wakePromptBtn[data-blocked="true"] {
-  color: var(--hud-accent);
-  text-shadow:
-    0 2px 14px rgba(8, 10, 15, 0.98),
-    0 0 16px rgba(115, 186, 255, 0.65);
+  color: #dff0ff;
+  border-color: rgba(122, 196, 255, 0.62);
+  box-shadow:
+    0 6px 24px rgba(2, 6, 14, 0.82),
+    0 0 24px rgba(115, 186, 255, 0.42),
+    inset 0 1px 0 rgba(220, 242, 255, 0.3);
 }
 
 .wakePromptBtn[data-blocked="true"]:hover {
-  color: #d6ebff;
-  text-shadow:
-    0 2px 14px rgba(8, 10, 15, 0.98),
-    0 0 20px rgba(180, 220, 255, 0.9),
-    0 0 36px rgba(115, 186, 255, 0.56);
+  color: #ffffff;
+  border-color: rgba(190, 230, 255, 0.88);
+  box-shadow:
+    0 8px 28px rgba(2, 6, 14, 0.86),
+    0 0 32px rgba(135, 206, 255, 0.62),
+    inset 0 1px 0 rgba(240, 250, 255, 0.42);
 }
 
 @media (prefers-reduced-motion: reduce) {

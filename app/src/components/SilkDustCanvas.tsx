@@ -16,6 +16,7 @@ interface SilkDustCanvasProps {
   wakeSignal?: number;
   dock?: SilkDustDock | null;
   transitioning?: boolean;
+  throttled?: boolean;
 }
 
 export function SilkDustCanvas({
@@ -26,7 +27,8 @@ export function SilkDustCanvas({
   state,
   wakeSignal = 0,
   dock = null,
-  transitioning = false
+  transitioning = false,
+  throttled = false
 }: SilkDustCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctrlRef = useRef<SilkDustController | null>(null);
@@ -63,6 +65,10 @@ export function SilkDustCanvas({
   useEffect(() => {
     ctrlRef.current?.setTransitioning(transitioning);
   }, [transitioning]);
+
+  useEffect(() => {
+    ctrlRef.current?.setThrottled?.(throttled);
+  }, [throttled]);
 
   useEffect(() => {
     if (wakeSignal > 0) {

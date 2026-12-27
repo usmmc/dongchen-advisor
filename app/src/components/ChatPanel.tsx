@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TASSEL_SILVER_ART } from '../assets/art';
+import { prefersReducedMotion } from '../assets/motion/curves';
 import {
   type ArcLayoutMetrics,
   computeRightEntryGeometry,
   computeRightHeaderPlacement
 } from '../lib/arcGeometry';
+import { requestVisualSceneImage } from '../services/api';
 import type {
   ChatMessage,
   TaskProgressEvent,
   TaskRecord
 } from '../types/dongchen';
+import { HoloVisualCard } from './cards/HoloVisualCard';
 import { MemoryNoticeBar } from './cards/MemoryNoticeBar';
 import { RecommendCard } from './cards/RecommendCard';
 import { TaskConfirmCard } from './cards/TaskConfirmCard';
@@ -22,6 +25,7 @@ interface ChatPanelProps {
   layout: ArcLayoutMetrics;
   latestTaskProgress?: TaskProgressEvent | null;
   hidden?: boolean;
+  demoMode?: boolean;
   /** 注册 60fps 球体缩放同步回调（零 React 重渲染实时防穿帮避让） */
   registerZoomUpdater?: (fn: ((liveZoom: number) => void) | null) => void;
   onCollapse?: () => void;
@@ -38,6 +42,7 @@ export function ChatPanel({
   layout,
   latestTaskProgress,
   hidden = false,
+  demoMode = false,
   registerZoomUpdater,
   onCollapse,
   onOpenHealthPanel,
@@ -285,6 +290,15 @@ export function ChatPanel({
                     </div>
 
                     <p className={styles.text}>{msg.text}</p>
+
+                    {msg.role === 'assistant' && msg.visualScene && (
+                      <HoloVisualCard
+                        scene={msg.visualScene}
+                        requestScenicImage={demoMode ? undefined : requestVisualSceneImage}
+                        autoGenerateScenic={!demoMode}
+                        reducedMotion={prefersReducedMotion()}
+                      />
+                    )}
 
                     {normalizedCards.length > 0 && (
                       <RecommendCard

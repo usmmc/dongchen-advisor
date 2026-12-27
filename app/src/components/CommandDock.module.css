@@ -41,6 +41,28 @@
   pointer-events: none;
 }
 
+.voiceResonanceImg {
+  position: absolute;
+  inset: -26px;
+  width: calc(100% + 52px);
+  height: calc(100% + 52px);
+  object-fit: contain;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  animation: dcVoiceResonate 1.35s ease-out infinite;
+}
+
+@keyframes dcVoiceResonate {
+  0% {
+    opacity: 0.92;
+    transform: scale(0.76) rotate(0deg);
+  }
+  100% {
+    opacity: 0.14;
+    transform: scale(1.26) rotate(24deg);
+  }
+}
+
 .commandOrbImg {
   position: relative;
   width: 100%;

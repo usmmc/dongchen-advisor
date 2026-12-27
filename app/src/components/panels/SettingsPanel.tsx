@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { soundEngine, type SfxTheme } from '../../lib/soundEngine';
 import {
   checkCloudUpdate,
   fetchCloudStatus,
@@ -7,6 +8,7 @@ import {
   fetchVoiceCacheStats,
   fetchVoiceDispatcher,
   fetchVoiceStatus,
+  fetchWebSearchStatus,
   pruneVoiceCache,
   testVoiceConnection,
   triggerCloudTestPush,
@@ -27,7 +29,8 @@ import type {
   VoiceCacheStats,
   VoiceDispatcherSnapshot,
   VoiceStatusResponse,
-  VoiceTestResponse
+  VoiceTestResponse,
+  WebSearchStatusResponse
 } from '../../types/dongchen';
 import { RefreshIcon, VolumeIcon } from '../Icons';
 import styles from './Panels.module.css';
@@ -36,6 +39,7 @@ interface SettingsPanelProps {
   demoMode: boolean;
   onSettingsSaved?: (updated: SettingsPayload) => void;
   onAuditionVoice?: (text?: string) => Promise<VoiceTestResponse>;
+  onReplayBootRitual?: () => void;
 }
 
 const MINIMAX_CN_URL = 'https://api.minimaxi.com/v1/t2a_v2';
@@ -53,7 +57,8 @@ function detectEndpointPreset(url: string): EndpointPreset {
 export function SettingsPanel({
   demoMode,
   onSettingsSaved,
-  onAuditionVoice
+  onAuditionVoice,
+  onReplayBootRitual
 }: SettingsPanelProps) {
   const [settings, setSettings] = useState<SettingsPayload | null>(null);
   const [cost, setCost] = useState<CostSummaryResponse | null>(null);
@@ -109,6 +114,25 @@ export function SettingsPanel({
   const [ttsWarmupOnBoot, setTtsWarmupOnBoot] = useState(true);
   const [voiceCache, setVoiceCache] = useState<VoiceCacheStats | null>(null);
   const [warmingCache, setWarmingCache] = useState(false);
+
+  // v0.4.0 实时联网搜索与回答全息可视化配置态
+  const [webSearchStatus, setWebSearchStatus] = useState<WebSearchStatusResponse | null>(null);
+  const [webSearchOn, setWebSearchOn] = useState(true);
+  const [bochaKey, setBochaKey] = useState('');
+  const [searxngUrl, setSearxngUrl] = useState('');
+  const [searxngToken, setSearxngToken] = useState('');
+  const [visualAiImageOn, setVisualAiImageOn] = useState(true);
+  const [visualImageUrl, setVisualImageUrl] = useState('');
+  const [visualImageModel, setVisualImageModel] = useState('gpt-image-2.6');
+  const [visualImageKey, setVisualImageKey] = useState('');
+
+  // v0.5.0 全自动高强度记忆训练 & 全息声学配置态
+  const [memAutoTrain, setMemAutoTrain] = useState(true);
+  const [memTrainIntensity, setMemTrainIntensity] = useState<'high' | 'balanced' | 'eco'>('high');
+  const [memTrainIntervalMin, setMemTrainIntervalMin] = useState(15);
+  const [sfxEnabled, setSfxEnabled] = useState(() => soundEngine.getPreferences().enabled);
+  const [sfxVolume, setSfxVolume] = useState(() => soundEngine.getPreferences().volume);
+  const [sfxTheme, setSfxTheme] = useState<SfxTheme>(() => soundEngine.getPreferences().theme);
 
   // 基础与提醒编辑表单态
   const [nickname, setNickname] = useState('先生');
@@ -176,18 +200,42 @@ export function SettingsPanel({
     setSleepConsolidateTime(s.sleep_consolidate_time || '03:15');
     setProactiveVoiceOn(s.proactive_voice_enabled ?? true);
     setTtsWarmupOnBoot(s.tts_warmup_on_boot ?? true);
+    setWebSearchOn(s.web_search_enabled ?? true);
+    setBochaKey('');
+    setSearxngUrl(s.searxng_url || '');
+    setSearxngToken('');
+    setVisualAiImageOn(s.visual_ai_image_enabled ?? true);
+    setVisualImageUrl(s.visual_image_api_url || '');
+    setVisualImageModel(s.visual_image_model || 'gpt-image-2.6');
+    setVisualImageKey('');
+    setMemAutoTrain(s.memory_auto_train ?? true);
+    setMemTrainIntensity(s.memory_train_intensity ?? 'high');
+    setMemTrainIntervalMin(s.memory_train_interval_min ?? 15);
+    const localSfx = soundEngine.getPreferences();
+    const nextSfxEnabled = s.sfx_enabled ?? localSfx.enabled;
+    const nextSfxVolume = s.sfx_volume ?? localSfx.volume;
+    const nextSfxTheme = (s.sfx_theme as SfxTheme | undefined) ?? localSfx.theme;
+    setSfxEnabled(nextSfxEnabled);
+    setSfxVolume(nextSfxVolume);
+    setSfxTheme(nextSfxTheme);
+    soundEngine.setPreferences({
+      enabled: nextSfxEnabled,
+      volume: nextSfxVolume,
+      theme: nextSfxTheme
+    });
   }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, c, v, d, cl, cache] = await Promise.all([
+      const [s, c, v, d, cl, cache, wsStatus] = await Promise.all([
         fetchSettings(),
         fetchCostSummary(),
         fetchVoiceStatus(),
         fetchVoiceDispatcher().catch(() => null),
         fetchCloudStatus().catch(() => null),
-        fetchVoiceCacheStats().catch(() => null)
+        fetchVoiceCacheStats().catch(() => null),
+        fetchWebSearchStatus().catch(() => null)
       ]);
       hydrate(s);
       setCost(c);
@@ -195,6 +243,7 @@ export function SettingsPanel({
       setDispatcher(d);
       setCloudStatus(cl);
       setVoiceCache(cache ?? v.cacheStats ?? null);
+      setWebSearchStatus(wsStatus);
     } catch (err: unknown) {
       setNotice({
         level: 'error',
@@ -415,8 +464,22 @@ export function SettingsPanel({
         proactive_willingness_threshold: Number(proactiveThreshold.toFixed(2)),
         sleep_consolidate_time: sleepConsolidateTime,
         proactive_voice_enabled: proactiveVoiceOn,
-        tts_warmup_on_boot: ttsWarmupOnBoot
+        tts_warmup_on_boot: ttsWarmupOnBoot,
+        web_search_enabled: webSearchOn,
+        searxng_url: searxngUrl.trim(),
+        visual_ai_image_enabled: visualAiImageOn,
+        visual_image_api_url: visualImageUrl.trim(),
+        visual_image_model: visualImageModel.trim() || 'gpt-image-2.6',
+        memory_auto_train: memAutoTrain,
+        memory_train_intensity: memTrainIntensity,
+        memory_train_interval_min: Math.max(5, Math.min(720, Math.round(memTrainIntervalMin))),
+        sfx_enabled: sfxEnabled,
+        sfx_volume: Number(sfxVolume.toFixed(2)),
+        sfx_theme: sfxTheme
       };
+      if (bochaKey.trim()) patch.bocha_api_key = bochaKey.trim();
+      if (searxngToken.trim()) patch.searxng_token = searxngToken.trim();
+      if (visualImageKey.trim()) patch.visual_image_api_key = visualImageKey.trim();
       if (memEmbedKey.trim()) patch.memory_embed_api_key = memEmbedKey.trim();
       if (memFastKey.trim()) patch.memory_fast_api_key = memFastKey.trim();
       if (memDeepKey.trim()) patch.memory_deep_api_key = memDeepKey.trim();
@@ -1219,6 +1282,241 @@ export function SettingsPanel({
           >
             {scheduleOn ? '●' : '○'} 日程提醒
           </button>
+        </div>
+      </section>
+
+      {/* 3.5 实时联网搜索与回答全息意境可视化（v0.4.0） */}
+      <section className={styles.section} aria-label="实时联网搜索与全息可视化">
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionTitle}>实时联网搜索与回答全息可视化</h3>
+          <span className={styles.sectionMeta}>
+            {webSearchStatus?.providers?.length
+              ? `引擎：${webSearchStatus.providers.join(' / ')}`
+              : '默认免 Key 国内多引擎'}
+          </span>
+        </div>
+
+        <div className={styles.chipRow}>
+          <button
+            type="button"
+            className={styles.chip}
+            data-active={webSearchOn}
+            aria-pressed={webSearchOn}
+            onClick={() => setWebSearchOn((v) => !v)}
+          >
+            {webSearchOn ? '● 实时联网搜索（已开启）' : '○ 实时联网搜索（已暂停）'}
+          </button>
+          <button
+            type="button"
+            className={styles.chip}
+            data-active={visualAiImageOn}
+            aria-pressed={visualAiImageOn}
+            onClick={() => setVisualAiImageOn((v) => !v)}
+          >
+            {visualAiImageOn ? '● Tier 3 意境配图（已开启）' : '○ Tier 3 意境配图（仅全息矢量）'}
+          </button>
+        </div>
+
+        <div className={styles.grid2}>
+          <label className={styles.field}>
+            <span className={styles.label}>
+              博查搜索 Key（可选{settings?.bocha_api_key_configured ? ` · 已配置 ${settings.bocha_api_key_hint}` : ''}）
+            </span>
+            <input
+              type="password"
+              className={styles.input}
+              placeholder="留空走内置免 Key 国内多引擎"
+              value={bochaKey}
+              onChange={(e) => setBochaKey(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            <span className={styles.label}>自建 SearXNG 地址（可选）</span>
+            <input
+              type="url"
+              className={styles.input}
+              placeholder="如 http://your-vps:8080"
+              value={searxngUrl}
+              onChange={(e) => setSearxngUrl(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className={styles.grid3}>
+          <label className={styles.field}>
+            <span className={styles.label}>生图接口地址（Tier 3）</span>
+            <input
+              type="url"
+              className={styles.input}
+              placeholder="https://api.tken.lol/v1/images/generations"
+              value={visualImageUrl}
+              onChange={(e) => setVisualImageUrl(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            <span className={styles.label}>生图模型</span>
+            <input
+              type="text"
+              className={styles.input}
+              value={visualImageModel}
+              onChange={(e) => setVisualImageModel(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            <span className={styles.label}>
+              生图 Key{settings?.visual_image_api_key_configured ? ` · ${settings.visual_image_api_key_hint}` : ''}
+            </span>
+            <input
+              type="password"
+              className={styles.input}
+              placeholder="留空保持当前配置"
+              value={visualImageKey}
+              onChange={(e) => setVisualImageKey(e.target.value)}
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* 3.6 全息声学系统与全自动记忆训练策略（v0.5.0） */}
+      <section className={styles.section} aria-label="全息声学与记忆训练策略">
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionTitle}>全息声学音效（Tone.js + uisfx）与记忆自动训练</h3>
+          <span className={styles.sectionMeta}>TTS 播报时自动闪避 -10 dB</span>
+        </div>
+
+        <div className={styles.chipRow}>
+          <button
+            type="button"
+            className={styles.chip}
+            data-active={sfxEnabled}
+            aria-pressed={sfxEnabled}
+            onClick={() => {
+              const next = !sfxEnabled;
+              setSfxEnabled(next);
+              soundEngine.setPreferences({ enabled: next });
+              if (next) {
+                void soundEngine.unlock().then(() => soundEngine.play('toggle_on'));
+              }
+            }}
+          >
+            {sfxEnabled ? '● 界面与开屏音效（已开启）' : '○ 界面与开屏音效（已关闭）'}
+          </button>
+          <button
+            type="button"
+            className={styles.chip}
+            data-active={memAutoTrain}
+            aria-pressed={memAutoTrain}
+            onClick={() => {
+              soundEngine.play(memAutoTrain ? 'toggle_off' : 'toggle_on');
+              setMemAutoTrain((v) => !v);
+            }}
+          >
+            {memAutoTrain ? '● 记忆全自动巡检训练（已开启）' : '○ 记忆全自动巡检训练（已暂停）'}
+          </button>
+        </div>
+
+        <div className={styles.grid3}>
+          <label className={styles.field}>
+            <span className={styles.label}>声学音色主题</span>
+            <select
+              className={styles.select}
+              value={sfxTheme}
+              onChange={(e) => {
+                const next = e.target.value as SfxTheme;
+                setSfxTheme(next);
+                soundEngine.setPreferences({ theme: next });
+                if (next !== 'off') {
+                  void soundEngine.unlock().then(() => soundEngine.play('select'));
+                }
+              }}
+            >
+              <option value="tassel_holo">流苏全息（默认 · 电影级开屏 + 全息微响）</option>
+              <option value="crystal_minimal">极简冰晶（清澈玻璃微触）</option>
+              <option value="alerts_only">仅关键提示（开屏 / 记忆 / 提醒）</option>
+              <option value="off">全部静默</option>
+            </select>
+          </label>
+
+          <label className={styles.field}>
+            <span className={styles.label}>
+              音效音量（{Math.round(sfxVolume * 100)}%）
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.04}
+              value={sfxVolume}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setSfxVolume(next);
+                soundEngine.setPreferences({ volume: next });
+              }}
+              style={{ width: '100%', accentColor: 'var(--hud-accent)' }}
+            />
+          </label>
+
+          <label className={styles.field}>
+            <span className={styles.label}>记忆自动训练强度</span>
+            <select
+              className={styles.select}
+              value={memTrainIntensity}
+              onChange={(e) =>
+                setMemTrainIntensity(e.target.value as 'high' | 'balanced' | 'eco')
+              }
+            >
+              <option value="high">高强度全检（推荐 · 10 轮 + 对抗盲区自愈）</option>
+              <option value="balanced">均衡模式（5 轮 + 数据蒸馏）</option>
+              <option value="eco">轻量化（3 轮在线增量）</option>
+            </select>
+          </label>
+        </div>
+
+        <div className={styles.rowBetween}>
+          <label className={styles.field} style={{ maxWidth: '180px' }}>
+            <span className={styles.label}>巡检训练周期（分钟）</span>
+            <input
+              type="number"
+              min={5}
+              max={720}
+              className={styles.input}
+              value={memTrainIntervalMin}
+              onChange={(e) => setMemTrainIntervalMin(Number(e.target.value))}
+            />
+          </label>
+
+          <div className={styles.row}>
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              onClick={() => {
+                void soundEngine.unlock().then(() => soundEngine.play('globe_wake'));
+              }}
+            >
+              试听流苏和弦
+            </button>
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              onClick={() => {
+                void soundEngine.unlock().then(() => soundEngine.play('memory_saved'));
+              }}
+            >
+              试听突触记忆音
+            </button>
+            {onReplayBootRitual && (
+              <button
+                type="button"
+                className={styles.btnPrimary}
+                onClick={() => {
+                  void soundEngine.unlock();
+                  onReplayBootRitual();
+                }}
+              >
+                重播开屏仪式（含全套音效）
+              </button>
+            )}
+          </div>
         </div>
       </section>
 

@@ -16,6 +16,7 @@ from core.settings import router as settings_router
 from core.ws import Hub
 from memory import neuro_engine
 from memory.router import router as memory_router
+from memory.training_api import router as training_router
 from modules import health as health_module
 from modules import life_advisor, news_advisor, shopping_advisor, sysadmin, task_router
 from modules.briefing import Briefing
@@ -33,6 +34,7 @@ hub = Hub()
 
 @asynccontextmanager
 async def lifespan(app):
+    loop = asyncio.get_running_loop()
     db.init()
     neuro_engine.sync_legacy_memories()
     async with httpx.AsyncClient(timeout=5.0) as client:
@@ -50,6 +52,36 @@ async def lifespan(app):
 
         async def consolidate():
             await asyncio.to_thread(neuro_engine.run_sleep_consolidation)
+            if _memory_auto_enabled():
+                from memory.trainer import run_autonomous_training_cycle
+                await asyncio.to_thread(run_autonomous_training_cycle, mode='sleep')
+
+        async def _auto_memory_trainer_loop():
+            from memory.trainer import run_autonomous_training_cycle
+            await asyncio.sleep(45)
+            if not _memory_auto_enabled():
+                while True:
+                    await asyncio.sleep(300)
+                    if _memory_auto_enabled(): break
+            interval=max(5,min(720,config.number('MEMORY_TRAIN_INTERVAL_MIN',15,5)))
+            with db.connect() as con:
+                row=con.execute('SELECT started_at FROM mem_training_runs ORDER BY started_at DESC LIMIT 1').fetchone()
+            due=True
+            if row:
+                try:
+                    from datetime import UTC
+                    elapsed=(datetime.now(UTC)-datetime.fromisoformat(row[0])).total_seconds()/60
+                    due=elapsed>=interval
+                except (ValueError,TypeError): pass
+            if due:
+                await asyncio.to_thread(run_autonomous_training_cycle, mode='auto', intensity='eco')
+            while True:
+                await asyncio.sleep(interval*60)
+                if _memory_auto_enabled():
+                    await asyncio.to_thread(run_autonomous_training_cycle, mode='auto')
+
+        def _memory_auto_enabled():
+            return str(config.value('MEMORY_AUTO_TRAIN','true')).lower() not in {'0','no','false','off'}
 
         async def evaluate_triggers():
             cached = briefing.cached if isinstance(briefing.cached, dict) else {}
@@ -105,9 +137,31 @@ async def lifespan(app):
         def _on_city_changed():
             briefing.expires = 0
 
+        def _on_training_updated():
+            payload=getattr(runtime_hooks,'_training_payload',None) or {}
+            try:loop.call_soon_threadsafe(lambda:asyncio.create_task(hub.broadcast('memory_training_updated',payload)))
+            except RuntimeError:pass
+
+        def _on_memory_updated():
+            payload = getattr(
+                runtime_hooks,
+                "_memory_updated_payload",
+                None,
+            ) or {"action": "changed", "count": 1}
+
+            def broadcast():
+                asyncio.create_task(hub.broadcast("memory_updated", payload))
+
+            try:
+                loop.call_soon_threadsafe(broadcast)
+            except RuntimeError:
+                pass
+
         runtime_hooks.clear()
         runtime_hooks.register("cloud_push_config_changed", _on_cloud_changed)
         runtime_hooks.register("city_changed", _on_city_changed)
+        runtime_hooks.register("memory_updated", _on_memory_updated)
+        runtime_hooks.register("memory_training_updated", _on_training_updated)
 
         async def _boot_tts_warmup():
             await asyncio.sleep(18)
@@ -115,6 +169,7 @@ async def lifespan(app):
                 return
             await tts.warmup_golden_phrases(client=client, limit=8)
 
+        training_task=asyncio.create_task(_auto_memory_trainer_loop())
         warmup_task = (
             asyncio.create_task(_boot_tts_warmup())
             if config.enabled("TTS_WARMUP_ON_BOOT")
@@ -127,6 +182,8 @@ async def lifespan(app):
                 warmup_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await warmup_task
+            training_task.cancel()
+            with suppress(asyncio.CancelledError): await training_task
             runtime_hooks.clear()
             await app.state.cloud_push.shutdown()
             engine.scheduler.shutdown(wait=False)
@@ -143,6 +200,7 @@ app.add_middleware(
 app.websocket("/ws/events")(hub.listen)
 app.router.routes.extend(voice_router.routes)
 app.include_router(memory_router)
+app.include_router(training_router)
 
 
 class UpdateCheck(BaseModel):
@@ -413,6 +471,42 @@ async def action(request: Request, rid: str, body: Action):
 
 
 app.include_router(settings_router)
+
+
+@app.get("/api/search/status")
+async def search_status():
+    from modules.web_search import status
+    return status()
+
+
+@app.post("/api/search/query")
+async def search_query(body: dict):
+    from modules.web_search import search_and_synthesize
+    queries = body.get("queries") or [body.get("query", "")]
+    if not isinstance(queries, list) or any(not isinstance(q, str) for q in queries):
+        raise HTTPException(422, "queries 必须为字符串列表")
+    return await search_and_synthesize(queries, max_results=5, fetch_pages=body.get("fetch_pages", True) is True)
+
+
+@app.post("/api/visual/generate")
+async def visual_generate(body: dict):
+    from modules.visual_scene import generate_scene_image
+    if not isinstance(body.get("prompt"), str):
+        raise HTTPException(422, "prompt 必须为字符串")
+    return await generate_scene_image(body["prompt"])
+
+
+@app.get("/api/visual/cache/{filename}")
+async def visual_cache(filename: str):
+    import re
+
+    from fastapi.responses import FileResponse
+    if not re.fullmatch(r"[a-f0-9]{64}\.png", filename):
+        raise HTTPException(404, "图片不存在")
+    path = config.DATA_DIR / "visual_cache" / filename
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(404, "图片不存在")
+    return FileResponse(path, media_type="image/png")
 
 
 dist = config.ROOT / "app" / "dist"

@@ -4,14 +4,16 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 
-from core import db
+from core import db, runtime_hooks
 from memory import model_router as mr
+from memory import weights
 
 LOGGER=logging.getLogger(__name__)
 ROOTS={'work':'工作与项目','family':'家庭与人际','health':'健康与作息','lifestyle':'饮食与消费品味','schedule':'行程与日常计划'}
@@ -37,26 +39,84 @@ def _tree(text,category='fact'):
     return 'work'
 classify_tree=_tree
 
-def _put(con,content,category='fact',tags=None,importance=3,source='auto',legacy_id=None,embedded=None):
+_memory_update_lock = threading.RLock()
+
+
+def _emit_memory_updated(action, count=1):
+    """Broadcast through the no-argument runtime hook used by the core app."""
+    payload = {"action": str(action), "count": int(count)}
+    # runtime_hooks.emit currently accepts only an event name. Keep the payload
+    # on the shared hook module for the synchronous callback to capture before
+    # emit returns; serialize this small bridge for background worker threads.
+    with _memory_update_lock:
+        runtime_hooks._memory_updated_payload = payload
+        try:
+            runtime_hooks.emit("memory_updated")
+        finally:
+            runtime_hooks._memory_updated_payload = None
+
+
+def _emit_training_updated(payload):
+    with _memory_update_lock:
+        runtime_hooks._training_payload = payload
+        try:
+            runtime_hooks.emit('memory_training_updated')
+        finally:
+            runtime_hooks._training_payload = None
+
+
+def _legacy_category(category_or_kind):
+    category = str(category_or_kind or "").strip()
+    if category in {"preference", "taboo", "date", "event", "fact"}:
+        return category
+    return {"episode": "event", "anchor": "taboo", "procedure": "fact"}.get(category, "fact")
+
+
+def _put(con,content,category='fact',tags=None,importance=3,source='auto',legacy_id=None,*,embedded,backfill=False):
     tree=_tree(content,category); now=_now(); pin=int(category=='taboo')
     kind='anchor' if pin else ('episode' if category in ('date','event','episode') else 'fact')
     cur=con.execute('INSERT INTO mem_neurons(id,legacy_memory_id,tree_id,kind,content,tags,importance,pinned,valid_from,recorded_at,source,pending_consolidation) VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(legacy_memory_id) DO UPDATE SET tree_id=excluded.tree_id,content=excluded.content,tags=excluded.tags,importance=excluded.importance,pinned=excluded.pinned,state="ACTIVE",valid_until=NULL,recorded_at=excluded.recorded_at RETURNING id',(_id(),legacy_id,tree,kind,content,_json(tags or []),max(1,min(5,int(importance))),pin,now,now,source))
     nid=cur.fetchone()[0]
-    vectors,model=embedded or mr.embed_texts([content])
+    vectors,model=embedded
     con.execute('UPDATE mem_neurons SET embedding=?,embed_model=? WHERE id=?',(mr.pack_vector(vectors[0]),model,nid))
     con.execute('UPDATE mem_trees SET neuron_count=(SELECT count(*) FROM mem_neurons WHERE tree_id=? AND state="ACTIVE"),updated_at=? WHERE id=?',(tree,now,tree))
+    _sync_entities(con, nid, content, category, backfill=backfill)
     return nid
 
 def sync_legacy_memories():
-    count=0
+    missing = (
+        'SELECT m.* FROM memories m WHERE NOT EXISTS '
+        '(SELECT 1 FROM mem_neurons n WHERE n.legacy_memory_id=m.id)'
+    )
     with db.connect() as con:
-        for row in con.execute('SELECT * FROM memories').fetchall():
-            _put(con,row['content'],row['category'],_tags(row['tags']),row['importance'],row['source'],row['id']); count+=1
+        count = con.execute('SELECT count(*) FROM memories').fetchone()[0]
+        rows = con.execute(missing).fetchall()
+    with db.connect() as con:
+        for active in con.execute("SELECT n.id,n.content,COALESCE(m.category,'fact') AS category FROM mem_neurons n LEFT JOIN memories m ON m.id=n.legacy_memory_id WHERE n.state='ACTIVE' ORDER BY n.recorded_at").fetchall():
+            _sync_entities(con, active['id'], active['content'], active['category'], backfill=True)
+    if not rows:
+        return count
+    # Remote embeddings record costs through a separate SQLite writer.
+    vectors, model = mr.embed_texts([row['content'] for row in rows])
+    created = 0
+    with db.connect() as con:
+        con.execute('BEGIN IMMEDIATE')
+        for original, vec in zip(rows, vectors, strict=True):
+            # Another writer may have synced, changed or deleted this row during embedding.
+            row = con.execute(missing + ' AND m.id=? AND m.content=?',
+                              (original['id'], original['content'])).fetchone()
+            if not row:
+                continue
+            _put(con, row['content'], _legacy_category(row['category']), _tags(row['tags']),
+                 row['importance'], row['source'], row['id'], embedded=([vec], model), backfill=True)
+            created += 1
+    if created:
+        _emit_memory_updated("sync", created)
     return count
 
 def _conflict(old,new):
     a,b=old,new
-    if re.search('住在|搬到|定居在',a) and re.search('住在|搬到|定居在',b): return True
+    if re.search('住在|居住于|居住在|搬到|定居在|生活在|家在|常住|常驻|现居',a) and re.search('住在|居住于|居住在|搬到|定居在|生活在|家在|常住|常驻|现居',b): return True
     avoid = '不吃|不喝|不能吃|不能喝|不碰|忌|戒|暂停'
     like = '喜欢|爱吃|爱喝'
     if (re.search(avoid, a) and re.search(like, b)) or (re.search(like, a) and re.search(avoid, b)):
@@ -65,7 +125,9 @@ def _conflict(old,new):
         obj_b = re.sub(framing, '', b)
         if _keyword_overlap(obj_a, obj_b):
             return True
-    if re.search('改期|改签|取消',b) and any(x in a for x in ('预约','出差','体检','旅行')): return True
+    if re.search('改期|改签|取消',b):
+        event_terms=('预约','出差','体检','旅行','行程','会议','活动','面试','考试','机票','车票','牙医')
+        return any(term in a and term in b for term in event_terms)
     return bool('工作' in a and '工作' in b and a != b)
 
 def _trigger(con,nid,text,tree):
@@ -89,21 +151,48 @@ def _associate(con,src,dst,now,shortcut=False):
 def ingest_fact(content,category='fact',tags=None,importance=3,source='auto',*,action='ADD',target_id=None):
     text=str(content or '').strip()
     if not text and action!='INVALIDATE': return None
+    category = _legacy_category(category)
     tree=_tree(text,category)
     embedded=mr.embed_texts([text]) if text else None
     now=_now()
     with db.connect() as con:
         con.execute('BEGIN IMMEDIATE')
         if action=='ADD':
+            existing=con.execute(
+                "SELECT n.id,n.legacy_memory_id FROM mem_neurons n "
+                "JOIN memories m ON m.id=n.legacy_memory_id "
+                "WHERE n.state='ACTIVE' AND n.content=? AND m.category=? "
+                "ORDER BY n.recorded_at DESC LIMIT 1", (text,category)
+            ).fetchone()
+            if existing:
+                _sync_entities(con, existing['id'], text, category)
+                return {'id':existing['id'],'legacy_memory_id':existing['legacy_memory_id'],
+                        'category':category,'content':text,'tags':tags or [],
+                        'importance':importance,'source':source}
             conflicts=[r for r in con.execute("SELECT id,tree_id,content FROM mem_neurons WHERE state='ACTIVE'") if _conflict(r['content'],text)]
         else:
-            target=con.execute("SELECT id,tree_id FROM mem_neurons WHERE id=? AND state='ACTIVE'",(target_id,)).fetchone()
+            target=con.execute("SELECT id,tree_id,legacy_memory_id FROM mem_neurons WHERE id=? AND state='ACTIVE'",(target_id,)).fetchone()
             if not target:return None
             conflicts=[] if action=='LINK' else [target]
-        nid=_put(con,text,category,tags,importance,source,embedded=embedded) if text else None
+        legacy_id = None
+        if text:
+            # A neuron produced through any ingestion path gets a matching row
+            # in the legacy memories table immediately.
+            cur = con.execute(
+                'INSERT INTO memories(category,content,tags,importance,source,created_at,updated_at) '
+                'VALUES(?,?,?,?,?,?,?)',
+                (category,text,_json(tags or []),max(1,min(5,int(importance))),source,now,now),
+            )
+            legacy_id = cur.lastrowid
+        nid=_put(con,text,category,tags,importance,source,legacy_id,embedded=embedded) if text else None
         for old in conflicts:
             _retire(con,old,now,nid)
+            if action == 'UPDATE' and old['legacy_memory_id'] is not None:
+                con.execute('DELETE FROM memories WHERE id=?', (old['legacy_memory_id'],))
         if not nid:
+            if target['legacy_memory_id'] is not None:
+                con.execute('DELETE FROM memories WHERE id=?', (target['legacy_memory_id'],))
+            _emit_memory_updated("invalidated", 1)
             return {'id': target_id, 'category': category, 'content': '', 'invalidated': True}
         if action=='LINK':_associate(con,nid,target_id,now)
         _trigger(con,nid,text,tree)
@@ -111,7 +200,9 @@ def ingest_fact(content,category='fact',tags=None,importance=3,source='auto',*,a
         prime_neuron_locally(nid)
     except Exception:
         LOGGER.exception('Priming failed for %s',nid)
-    return {'id':nid,'category':category,'content':text,'tags':tags or [],'importance':importance,'source':source}
+    _emit_memory_updated("updated" if action == "UPDATE" else "created", 1)
+    return {'id':nid,'legacy_memory_id':legacy_id,'category':category,'content':text,
+            'tags':tags or [],'importance':importance,'source':source}
 
 def ingest_message_sync(message):
     from memory.extractor import (
@@ -126,13 +217,31 @@ def ingest_message_sync(message):
     result=[]
     if _is_question(message): return result
     with db.connect() as con:
-        known=[dict(r) for r in con.execute('SELECT content,tags,importance,legacy_memory_id AS id,CASE WHEN kind="anchor" THEN "taboo" ELSE "fact" END AS category FROM mem_neurons WHERE state="ACTIVE"')]
-        new_seen=set()
-        for clause in SPLIT.split(str(message or '')):
-            if not clause.strip() or _hedged(clause): continue
-            for category,content,importance in _candidates(clause):
-                clean=content.strip()[:MAX_CONTENT]
-                if len(clean)<2 or _norm(clean) in new_seen or _duplicate(category,clean,known): continue
+        known=[dict(r) for r in con.execute(
+            'SELECT n.content,n.tags,n.importance,n.legacy_memory_id AS id,'
+            'COALESCE(m.category, CASE n.kind WHEN "anchor" THEN "taboo" WHEN "episode" THEN "event" '
+            'WHEN "procedure" THEN "fact" ELSE "fact" END) AS category '
+            'FROM mem_neurons n LEFT JOIN memories m ON m.id=n.legacy_memory_id WHERE n.state="ACTIVE"'
+        )]
+    pending = []
+    new_seen=set()
+    for clause in SPLIT.split(str(message or '')):
+        if not clause.strip() or _hedged(clause): continue
+        for category,content,importance in _candidates(clause):
+            clean=content.strip()[:MAX_CONTENT]
+            if len(clean)<2 or _norm(clean) in new_seen or _duplicate(category,clean,known): continue
+            pending.append((category, clean, importance))
+            known.append({'category': category, 'content': clean})
+            new_seen.add(_norm(clean))
+            if len(pending) == 3:
+                break
+        if len(pending) == 3:
+            break
+    if pending:
+        vectors, model = mr.embed_texts([clean for _, clean, _ in pending])
+        neuron_ids = []
+        with db.connect() as con:
+            for (category, clean, importance), vec in zip(pending, vectors, strict=True):
                 now=_now()
                 cur=con.execute(
                     'INSERT INTO memories(category,content,tags,importance,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
@@ -140,26 +249,30 @@ def ingest_message_sync(message):
                 )
                 legacy_id=cur.lastrowid
                 conflicts=[r for r in con.execute("SELECT id,tree_id,content FROM mem_neurons WHERE state='ACTIVE'") if _conflict(r['content'],clean)]
-                nid=_put(con,clean,category,['auto'],importance,'auto',legacy_id)
+                nid=_put(con,clean,category,['auto'],importance,'auto',legacy_id,embedded=([vec], model))
                 for old in conflicts:
                     _retire(con,old,now,nid)
                 _trigger(con,nid,clean,_tree(clean,category))
                 item={'id':legacy_id,'category':category,'content':clean,'tags':['auto'],'importance':importance,'source':'auto','created_at':now,'updated_at':now}
-                result.append(item); known.append(item); new_seen.add(_norm(clean))
-                if len(result)>=3:
-                    break
-            if len(result)>=3:
-                break
-    for item in result:
-        with db.connect() as con:
-            row=con.execute('SELECT id FROM mem_neurons WHERE legacy_memory_id=?',(item['id'],)).fetchone()
-        if row:
+                result.append(item)
+                neuron_ids.append(nid)
+        for nid in neuron_ids:
             try:
-                prime_neuron_locally(row['id'])
+                prime_neuron_locally(nid)
             except Exception:
-                LOGGER.exception('Priming failed for %s',row['id'])
+                LOGGER.exception('Priming failed for %s', nid)
+    if result:
+        _emit_memory_updated("created", len(result))
     if not result and CUES.search(message):
-        ingest_fact(message[:120],'episode',importance=3)
+        saved = ingest_fact(message[:120],'episode',importance=3)
+        if saved and saved.get("legacy_memory_id") is not None:
+            with db.connect() as con:
+                row = con.execute('SELECT * FROM memories WHERE id=?', (saved['legacy_memory_id'],)).fetchone()
+            if row:
+                item = dict(row)
+                item['tags'] = _tags(row['tags'])
+                item['importance'] = int(row['importance'])
+                result.append(item)
     return result
 
 def _items(data,key):
@@ -217,7 +330,7 @@ async def enrich_message_async(message,reply_text='',client=None):
 
 def _intent(query,intent):
     if intent:return intent
-    for key,pat in [('food','吃|喝|餐|饮食'),('travel','旅行|出差|路线|酒店'),('health','健康|身体|睡|药|运动'),('work','工作|项目|公司'),('family','家人|父母|孩子|朋友'),('shopping','买|购物|价格|商品'),('schedule','日程|提醒|什么时候|安排')]:
+    for key,pat in [('food','吃|喝|餐|饮食|饭|菜|美食|忌口|过敏|餐厅'),('travel','旅行|出差|路线|酒店|怎么走|穿什么|天气|出发'),('health','健康|身体|睡|药|运动'),('work','工作|项目|公司'),('family','家人|父母|孩子|朋友|妈妈|爸爸|老婆'),('shopping','买|购物|价格|商品'),('schedule','日程|提醒|什么时候|安排')]:
         if re.search(pat,query):return key
     return 'general'
 
@@ -237,15 +350,15 @@ def _query_vec_cache(query,provider,model):
     vectors,actual=mr.embed_texts([query],mode='query')
     return vectors[0] if actual!=mr.LOCAL_MODEL else []
 
-def _similarities(query,rows):
+def _similarities(query,rows,offline=False):
     local=mr.local_vector(query);remote=[]
-    if any(r['embed_model'] not in ('',mr.LOCAL_MODEL) for r in rows):
+    if not offline and any(r['embed_model'] not in ('',mr.LOCAL_MODEL) for r in rows):
         slot=mr.router_status().get('embed',{})
         if slot.get('configured') and slot.get('model')!=mr.LOCAL_MODEL:
             remote=_query_vec_cache(query,slot.get('provider'),slot.get('model'))
     scores={}
     for r in rows:
-        nv=mr.unpack_vector(r['embedding'])
+        nv=mr.local_vector(r['content']) if offline and r['embed_model']!=mr.LOCAL_MODEL else mr.unpack_vector(r['embedding'])
         qv=remote if len(nv)==len(remote) else local
         scores[r['id']]=mr.cosine_similarity(nv,qv) if len(nv)==len(qv) else 0.
     return scores
@@ -268,8 +381,10 @@ INTENT_ROUTING={
  'shopping':({'lifestyle':1.6},{'PRIMED_SHORTCUT':1.2}),
  'schedule':({'schedule':1.6,'work':1.3},{'TEMPORAL':1.2})}
 
-def _propagate(con,rows,seeds,similarity,intent):
-    domains,types=INTENT_ROUTING.get(intent,({},{}))
+def _propagate(con,rows,seeds,similarity,intent,bundle=None):
+    bundle=bundle or weights.get_active_bundle()
+    _,types=INTENT_ROUTING.get(intent,({},{}))
+    domains=bundle['routing_bias'].get(intent,{})
     graph=defaultdict(list)
     for f in con.execute("SELECT * FROM mem_fibers WHERE state='ACTIVE'"):
         u,v=f['src_id'],f['dst_id']
@@ -283,9 +398,9 @@ def _propagate(con,rows,seeds,similarity,intent):
             damp=1/math.sqrt(max(1,len(graph[u])))
             for v,f in graph[u]:
                 domain=rows[v]['tree_id'].split(':')[0];kind=f['fiber_type'];align=max(0.,similarity[v])
-                pruned=align<.06 and kind!='PRIMED_SHORTCUT' and domain not in domains
+                pruned=align<bundle['pruning_threshold'] and kind!='PRIMED_SHORTCUT' and domain not in domains
                 gain=.05 if pruned else .35+.65*align
-                if hop==2:gain*=.55
+                if hop==2:gain*=bundle['hop2_decay']
                 route=domains.get(domain,1)*types.get(kind,1)
                 flow=mass*f['weight']*damp*max(.05,1-f['inhibition'])*gain*route
                 nxt[v]+=flow
@@ -314,9 +429,11 @@ def _wake(con,query,seeds):
             result.append(dict(item,wakeup_reason=reason or 'entity_reunion'))
     return result
 
-def recall_guided(query,intent=None,limit=8,now=None,allow_dormant_wakeup=True):
+def recall_guided(query,intent=None,limit=8,now=None,allow_dormant_wakeup=True,*,weight_override=None,return_features=False):
     start=time.monotonic(); query=str(query or ''); intent=_intent(query,intent); words=_keywords(query); moment=_date(now or _now()); at=moment.isoformat(); primed=False; capsule_ids=[]
     with db.connect() as con:
+        bundle=weight_override if weight_override is not None else weights.get_active_bundle()
+        query=weights.canonical(query,weights.aliases(con))
         candidates=con.execute("SELECT * FROM mem_neurons WHERE state='ACTIVE'").fetchall()
         boosts=set()
         query_keys = _index_keywords(query)
@@ -335,32 +452,42 @@ def recall_guided(query,intent=None,limit=8,now=None,allow_dormant_wakeup=True):
             if any(_keyword_overlap(query,k) for k in kws) or bool(words & kws):
                 primed=True; capsule_ids.append(cap['id']); boosts.update(json.loads(cap['capsule_json']).get('neurons',[]))
         rows={r['id']:r for r in candidates}
-        similarity=_similarities(query,candidates)
-        lexical=Counter()
-        for term in sorted(query_keys,key=len,reverse=True)[:64]:
-            for match in con.execute("SELECT id FROM mem_neurons WHERE state='ACTIVE' AND (content||' '||summary||' '||tags) LIKE ?",('%'+term+'%',)):
-                lexical[match[0]]+=len(term)
+        similarity=_similarities(query,candidates,weight_override is not None)
+        idf=weights.get_idf_map(con)
+        entities={r[0] for r in con.execute('SELECT neuron_id FROM mem_entity_links JOIN mem_entities ON entity_id=id WHERE instr(?,name)>0',(query,))}
+        features={}
         score=Counter()
-        for rank,n in enumerate(sorted((n for n,value in lexical.items() if value>0),key=lexical.get,reverse=True),1):
-            score[n]+=1/(60+rank)
-        vector_rank=sorted((r['id'] for r in candidates if r['embedding']),key=similarity.get,reverse=True)
-        for rank,n in enumerate(vector_rank,1):
-            score[n]+=1/(60+rank)
+        domains=bundle['routing_bias'].get(intent,{})
         for n,r in rows.items():
-            if n in boosts:score[n]+=.04
-            if r['pinned']:score[n]+=.02
-        seeds=dict(score.most_common(6))
-        flows,trace,fibers=_propagate(con,rows,seeds,similarity,intent)
-        score.update(flows)
-        for n in score:score[n]+=.008*_activation(rows[n],moment)
+            text=r['content'].lower()
+            keys=_index_keywords(text+' '+r['summary']+' '+r['tags'])
+            lexical=sum(min(3,idf.get(t,1))*len(t) for t in query_keys & keys)
+            age=max(0,(moment-_date(r['last_recalled_at'] or r['valid_from'])).days)
+            home=bool(re.search('住在|居住于|搬到|常住|现居|家在|定居在',text))
+            domain=domains.get(r['tree_id'].split(':')[0],1)-1
+            if home and intent=='travel':domain+=3
+            if home and re.search('天气|穿什么|住|居住|常住|现居|搬到|家在哪|从哪|出发|附近|周末|散步|旅游|路线|哪里|城市|地点',query):domain+=3
+            features[n]={'idf_lexical':math.log1p(lexical)/2,'vec_sim':max(0,similarity[n]),'ppr_flow':0.,'entity_hit':float(n in entities),'capsule_hit':float(n in boosts),'recency_decay':1/math.sqrt(1+age),'importance_norm':r['importance']/5,'pinned_flag':float(r['pinned']),'domain_match':domain,'recall_affinity':math.tanh(r['recall_count']/10)}
+            score[n]=weights.score_features(features[n],bundle,intent)
+        seeds={k:min(1,v) for k,v in score.most_common(6)}
+        flows,trace,fibers=_propagate(con,rows,seeds,similarity,intent,bundle)
+        for n,f in features.items():
+            f['ppr_flow']=math.log1p(flows[n])
+            score[n]=weights.score_features(f,bundle,intent)
+        ranked=sorted(rows,key=lambda n:(intent=='food' and rows[n]['pinned'] and (features[n]['entity_hit']>0 or features[n]['idf_lexical']>0),score[n]),reverse=True)
+        extra={}
+        if return_features:
+            extra['candidate_features']=[{'id':n,'neuron_id':n,'content':rows[n]['content'],'tree_id':rows[n]['tree_id'],'kind':rows[n]['kind'],'score':score[n],'features':features[n]} for n in ranked[:24]]
         active=[]
-        for n,_ in score.most_common(limit):
+        for n in ranked[:limit]:
             row=rows[n]
             active.append({'id': n,'legacy_memory_id': row['legacy_memory_id'],'category': 'taboo' if row['pinned'] else row['kind'],'content': row['content'],'tags': _tags(row['tags']),'importance': row['importance'],'similarity': round(similarity[n],3)})
-            con.execute('UPDATE mem_neurons SET recall_count=recall_count+1,last_recalled_at=? WHERE id=?',(at,n))
+
         dormant=_wake(con,query,seeds) if allow_dormant_wakeup else []
-        for cid in capsule_ids: con.execute('UPDATE mem_primed_capsules SET hits=hits+1 WHERE id=?',(cid,))
-    return {'active_memories':active[:limit],'dormant_chain':dormant,'primed_hit':primed,'intent':intent,'steering_trace':trace,'activated_fibers':fibers,'latency_ms':round((time.monotonic()-start)*1000,2)}
+        if weight_override is None:
+            con.executemany('UPDATE mem_neurons SET recall_count=recall_count+1,last_recalled_at=? WHERE id=?',[(at,n) for n in ranked[:limit]])
+            con.executemany('UPDATE mem_primed_capsules SET hits=hits+1 WHERE id=?',[(cid,) for cid in capsule_ids])
+    return {**extra,'active_memories':active[:limit],'dormant_chain':dormant,'primed_hit':primed,'intent':intent,'steering_trace':trace,'activated_fibers':fibers,'latency_ms':round((time.monotonic()-start)*1000,2)}
 
 def prime_neuron_locally(neuron_id,limit=12):
     with db.connect() as con:
@@ -411,6 +538,9 @@ def record_feedback(target_type,target_id,feedback,note=''):
             con.execute('UPDATE habit_patterns SET interruption_cost=max(.05,min(.85,interruption_cost+?)) WHERE domain=(SELECT tree_id FROM prospective_triggers WHERE id=?)',(cost,target_id))
         elif target_type=='neuron':
             con.execute('UPDATE mem_fibers SET weight=min(1.5,weight+.08),inhibition=max(0,inhibition-.05) WHERE src_id=? OR dst_id=?',(target_id,target_id)) if feedback=='accepted' else con.execute('UPDATE mem_fibers SET weight=max(.05,weight-.12),inhibition=min(.95,inhibition+.25) WHERE src_id=? OR dst_id=?',(target_id,target_id))
+        elif target_type=='episode':
+            reward={'accepted':1.0,'dismissed':-0.5,'corrected':-1.0,'irrelevant':-0.25}[feedback]
+            con.execute('UPDATE mem_recall_episodes SET reward=?,feedback_source=?,reply_excerpt=COALESCE(reply_excerpt,?) WHERE id=?',(reward,'explicit_feedback',note,target_id))
         elif target_type=='fiber':
             if feedback=='accepted': con.execute('UPDATE mem_fibers SET weight=min(1.5,weight+.08),inhibition=max(0,inhibition-.05) WHERE id=?',(target_id,))
             else: con.execute('UPDATE mem_fibers SET weight=max(.05,weight-.12),inhibition=min(.95,inhibition+.25) WHERE id=?',(target_id,))
@@ -422,7 +552,8 @@ def wipe_neuron(neuron_id):
         if not row:return False
         con.execute('DELETE FROM mem_fibers WHERE src_id=? OR dst_id=?',(neuron_id,neuron_id)); con.execute('DELETE FROM mem_primed_capsules WHERE anchor_neuron_id=?',(neuron_id,)); con.execute('DELETE FROM prospective_triggers WHERE neuron_id=?',(neuron_id,)); con.execute('DELETE FROM mem_neurons WHERE id=?',(neuron_id,))
         if row[0] is not None:con.execute('DELETE FROM memories WHERE id=?',(row[0],))
-        return True
+    _emit_memory_updated("wiped", 1)
+    return True
 
 def _trigger_matches(row, expr, ctx, now_dt):
     ttype = row['trigger_type']
@@ -645,6 +776,7 @@ def run_sleep_consolidation(client=None):
         events=[r['content'] for r in active if (r['kind']=='episode' or re.search('出差|旅行|行程',r['content'])) and _date(r['valid_from'])>=now-timedelta(days=7) and not PAST.search(r['content'])][:10]
         taboo=[r['content'] for r in active if r['pinned']][:5]
     created,used=_anticipate(client,patterns,reminders,memories,events,taboo)
+    _emit_memory_updated("consolidated", backfilled + decayed + len(split) + created)
     return {'backfilled': backfilled,'decayed': decayed,'split_trees': split,'habits_updated': len(patterns),'anticipations_created': created,'used_deep_model': used,'completed_at': _now()}
 
 def forest_snapshot():
@@ -663,3 +795,47 @@ def forest_snapshot():
         fibers=records("SELECT * FROM mem_fibers WHERE state='ACTIVE' ORDER BY weight DESC LIMIT 60")
         habits=records('SELECT * FROM habit_patterns')
     return {'trees': forest(),'summary': summary,'neurons': neurons,'dormant_neurons': dormant,'fibers': fibers,'anticipations': evaluate_proactive_triggers(),'habits': habits,'model_router': mr.router_status()}
+
+
+def _sync_entities(con, nid, content, category, backfill=False):
+    from memory.extractor import extract_core_anchor_updates
+    from memory.profile import mirror_anchors
+    updates = extract_core_anchor_updates(content)
+    if backfill:
+        city = con.execute("SELECT value FROM user_profile WHERE key='city'").fetchone()
+        if city and city[0]:
+            updates.pop("residence_city", None)
+    mirror_anchors(con, updates)
+    names = {str(v) for v in updates.values() if v}
+    for match in re.finditer(r"(?:去|到|位于|住在|居住于|现居|公司位于)([一-龥A-Za-z·]{2,20})", content):
+        from memory.extractor import clean_place
+        place = clean_place(match[1])
+        if place:
+            names.add(place.rstrip('市区县'))
+    names.update(re.findall(r"(?:对|不吃|不喝|爱吃|爱喝|喜欢吃|喜欢喝)([一-龥]{1,12}?)(?:过敏|[，。！]|$)", content))
+    names.update(re.findall(r"昆明|曲靖|上海|北京|成都|广州|深圳|妈妈|爸爸|朋友|同事|花生|海鲜|牛奶|咖啡|高铁|自驾", content))
+    names.update(re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}|[一-龥]{2,8}(?:公园|医院|车站|公司)", content))
+    if category in {'taboo', 'preference', 'date', 'event'}:
+        names.add(content[:40])
+    con.execute("DELETE FROM mem_entity_links WHERE neuron_id=?", (nid,))
+    mapping=weights.aliases(con)
+    names.update(v for k,v in mapping.items() if k in content)
+    names.update(re.findall('爷爷|奶奶|外婆|外公|姐姐|妹妹|弟弟|哥哥|女儿|儿子|妻子|老婆|丈夫|老公|公司',content))
+    names.update(re.findall(r'(?:在|到|去|从|^)([一-龥]{2,7}?)(?:市|区|县|上班|出差|旅游|工作)',content))
+    names.update(re.findall(r'(?:在|到|去|^)([一-龥A-Za-z]{2,14}?(?:大学|集团|银行|学校|科技|研究院|公司|医院))',content))
+    names.update(re.findall(r'(?:忌口|不能吃|爱喝|不碰|对|忌|爱吃)([一-龥]{1,8}?)(?:过敏|[，。！]|$)',content))
+    for name in {mapping.get(n,n) for n in names if n}:
+        eid = uuid.uuid5(uuid.NAMESPACE_URL, name).hex
+        con.execute("INSERT INTO mem_entities(id,name,entity_type,domain,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET updated_at=excluded.updated_at", (eid,name,'location' if name == updates.get('residence_city') else 'concept',_tree(content,category),_now()))
+        con.execute("INSERT OR REPLACE INTO mem_entity_links(entity_id,neuron_id) VALUES((SELECT id FROM mem_entities WHERE name=?),?)", (name,nid))
+
+
+def recall_by_entities(names: list[str], limit: int = 6):
+    names = [str(n).strip() for n in names if str(n).strip()][:30]
+    if not names:
+        return []
+    with db.connect() as con:
+        mapping=weights.aliases(con)
+        names.extend(weights.canonical(n,mapping) for n in names.copy())
+        return [dict(r) for r in con.execute(
+            "SELECT DISTINCT n.* FROM mem_entities e JOIN mem_entity_links l ON l.entity_id=e.id JOIN mem_neurons n ON n.id=l.neuron_id WHERE n.state='ACTIVE' AND (" + " OR ".join("e.name=? OR instr(?,e.name)>0" for _ in names) + ") ORDER BY n.importance DESC,n.recorded_at DESC LIMIT ?", [v for n in names for v in (n,n)] + [max(1,min(limit,50))])]

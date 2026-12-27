@@ -4,6 +4,7 @@ uvicorn>=0.34,<1
 websockets>=14,<16
 APScheduler>=3.11,<4
 httpx>=0.28,<0.29
+trafilatura>=2.0,<3
 psutil>=6,<8
 nvidia-ml-py>=12,<14
 python-dotenv>=1,<2

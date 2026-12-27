@@ -56,6 +56,7 @@ interface DrawerPanelProps {
   onSilentReminderAction: (id: string, action: ReminderActionType) => Promise<void>;
   onSettingsSaved?: () => void;
   onAuditionVoice?: (text?: string) => Promise<VoiceTestResponse>;
+  onReplayBootRitual?: () => void;
   onClose: () => void;
   onReplayBriefing: () => void;
 }
@@ -112,6 +113,7 @@ export function DrawerPanel({
   onSilentReminderAction,
   onSettingsSaved,
   onAuditionVoice,
+  onReplayBootRitual,
   onClose,
   onReplayBriefing
 }: DrawerPanelProps) {
@@ -462,6 +464,7 @@ export function DrawerPanel({
                 demoMode={demoMode}
                 onSettingsSaved={() => onSettingsSaved?.()}
                 onAuditionVoice={onAuditionVoice}
+                onReplayBootRitual={onReplayBootRitual}
               />
             )}
           </Suspense>

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from core import db
+from memory import model_router as mr
 
 CATEGORIES = {"preference", "taboo", "date", "event", "fact"}
 
@@ -81,15 +82,17 @@ def create_memory(data: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("importance must be between 1 and 5")
     now = _now()
     tags = _json_list(data.get("tags"))
+    embedded = mr.embed_texts([content])
     with db.connect() as con:
         cur = con.execute(
             "INSERT INTO memories(category, content, tags, importance, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (category, content, json.dumps(tags, ensure_ascii=False), importance, data.get("source", "manual"), now, now),
         )
         item = _row(con.execute("SELECT * FROM memories WHERE id=?", (cur.lastrowid,)).fetchone())
-        from memory.neuro_engine import _put
-        _put(con,item["content"],item["category"],item["tags"],item["importance"],item["source"],item["id"])
-        return item
+        from memory.neuro_engine import _emit_memory_updated, _put
+        _put(con,item["content"],item["category"],item["tags"],item["importance"],item["source"],item["id"],embedded=embedded)
+    _emit_memory_updated("created", 1)
+    return item
 
 
 def get_memory(memory_id: int) -> dict[str, Any] | None:
@@ -100,6 +103,7 @@ def get_memory(memory_id: int) -> dict[str, Any] | None:
 
 def update_memory(memory_id: int, changes: dict[str, Any]) -> dict[str, Any] | None:
     allowed = {"category", "content", "tags", "importance", "source"}
+    content = None
     fields = []
     values: list[Any] = []
     for key, value in changes.items():
@@ -108,7 +112,7 @@ def update_memory(memory_id: int, changes: dict[str, Any]) -> dict[str, Any] | N
         if key == "category" and value not in CATEGORIES:
             raise ValueError(f"category must be one of {sorted(CATEGORIES)}")
         if key == "content":
-            value = str(value).strip()
+            content = value = str(value).strip()
             if not value:
                 raise ValueError("content is required")
         if key == "tags":
@@ -121,6 +125,11 @@ def update_memory(memory_id: int, changes: dict[str, Any]) -> dict[str, Any] | N
         values.append(value)
     if not fields:
         return get_memory(memory_id)
+    current = get_memory(memory_id)
+    if current is None:
+        return None
+    final_content = content or current["content"]
+    embedded = mr.embed_texts([final_content])
     fields.append("updated_at=?")
     values.extend((_now(), memory_id))
     with db.connect() as con:
@@ -129,7 +138,12 @@ def update_memory(memory_id: int, changes: dict[str, Any]) -> dict[str, Any] | N
             return None
         row = con.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
         from memory.neuro_engine import _put
-        _put(con,row["content"],row["category"],_json_list(row["tags"]),row["importance"],row["source"],memory_id)
+        if row["content"] != final_content:
+            raise RuntimeError("Memory content changed during embedding; retry the update")
+        _put(con, row["content"], row["category"], _json_list(row["tags"]),
+             row["importance"], row["source"], memory_id, embedded=embedded)
+    from memory.neuro_engine import _emit_memory_updated
+    _emit_memory_updated("updated", 1)
     return get_memory(memory_id)
 
 
@@ -153,11 +167,16 @@ def delete_memory(memory_id: int) -> bool:
                 "DELETE FROM prospective_triggers WHERE neuron_id=?", (neuron_id,)
             )
             con.execute("DELETE FROM mem_neurons WHERE id=?", (neuron_id,))
-    return bool(cur.rowcount)
+    deleted = bool(cur.rowcount)
+    if deleted:
+        from memory.neuro_engine import _emit_memory_updated
+        _emit_memory_updated("deleted", 1)
+    return deleted
 
 
 def clear_memories() -> None:
     with db.connect() as con:
+        count = con.execute("SELECT count(*) FROM memories").fetchone()[0]
         neuron_ids = [
             row["id"]
             for row in con.execute(
@@ -178,6 +197,8 @@ def clear_memories() -> None:
             )
         con.execute("DELETE FROM memories")
         con.execute("DELETE FROM mem_neurons WHERE legacy_memory_id IS NOT NULL")
+    from memory.neuro_engine import _emit_memory_updated
+    _emit_memory_updated("cleared", count)
 
 
 def export_memories() -> dict[str, Any]:
