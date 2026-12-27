@@ -157,7 +157,16 @@ ORIGINS = [
     "tauri://localhost",
     "http://tauri.localhost",
     "https://tauri.localhost",
+    "https://appassets.androidplatform.net",
+    "http://appassets.androidplatform.net",
+    "http://8.134.8.246",
+    "https://8.134.8.246",
 ]
+ORIGINS.extend(
+    origin.strip()
+    for origin in os.getenv("DONGCHEN_EXTRA_ORIGINS", "").split(",")
+    if origin.strip()
+)
 
 
 SETTING_KEYS = {

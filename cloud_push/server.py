@@ -17,7 +17,17 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+import httpx
+import websockets
+from fastapi import (
+    FastAPI,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
@@ -46,6 +56,16 @@ async def authorize(request: Request, call_next):
     if request.method == "OPTIONS" and "access-control-request-method" in request.headers:
         return await call_next(request)
     path = request.url.path
+    if path == "/brain" or path.startswith("/brain/"):
+        token = os.getenv("BRAIN_ACCESS_TOKEN", "").strip()
+        if token:
+            scheme, _, supplied = request.headers.get("authorization", "").partition(" ")
+            supplied = supplied if scheme.lower() == "bearer" else request.query_params.get("token", "")
+            if not hmac.compare_digest(supplied.encode(), token.encode()):
+                return JSONResponse(
+                    {"detail": "Unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
+                )
+        return await call_next(request)
     admin = path.startswith("/api/admin/")
     if admin or path.startswith(("/updates/", "/api/push/stream", "/api/beta/")):
         token = os.getenv(
@@ -62,6 +82,104 @@ async def authorize(request: Request, call_next):
                 {"detail": "Unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
             )
     return await call_next(request)
+
+
+def brain_upstream_url():
+    return os.getenv("BRAIN_UPSTREAM_URL", "http://127.0.0.1:18765").rstrip("/")
+
+
+@app.websocket("/brain/ws/events")
+async def brain_events(websocket: WebSocket):
+    token = os.getenv("BRAIN_ACCESS_TOKEN", "").strip()
+    if token:
+        scheme, _, supplied = websocket.headers.get("authorization", "").partition(" ")
+        supplied = supplied if scheme.lower() == "bearer" else websocket.query_params.get("token", "")
+        if not hmac.compare_digest(supplied.encode(), token.encode()):
+            await websocket.close(code=1008)
+            return
+    await websocket.accept()
+    ws_upstream = (
+        brain_upstream_url().replace("http://", "ws://", 1).replace("https://", "wss://", 1)
+        + "/ws/events"
+    )
+    try:
+        async with websockets.connect(ws_upstream) as upstream:
+            async def client_to_upstream():
+                while True:
+                    message = await websocket.receive()
+                    if message["type"] == "websocket.disconnect":
+                        return
+                    if message.get("text") is not None:
+                        await upstream.send(message["text"])
+                    elif message.get("bytes") is not None:
+                        await upstream.send(message["bytes"])
+
+            async def upstream_to_client():
+                async for message in upstream:
+                    if isinstance(message, bytes):
+                        await websocket.send_bytes(message)
+                    else:
+                        await websocket.send_text(message)
+
+            tasks = {
+                asyncio.create_task(client_to_upstream()),
+                asyncio.create_task(upstream_to_client()),
+            }
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in done:
+                try:
+                    task.result()
+                except WebSocketDisconnect:
+                    pass
+    except (OSError, websockets.exceptions.WebSocketException):
+        try:
+            await websocket.close(code=1013)
+        except RuntimeError:
+            pass
+
+
+@app.api_route("/brain", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@app.api_route(
+    "/brain/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+)
+async def brain_http_proxy(path: str, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204)
+    upstream_url = f"{brain_upstream_url()}/{path}"
+    if request.url.query:
+        upstream_url += f"?{request.url.query}"
+    headers = {
+        name: value
+        for name, value in request.headers.items()
+        if name.lower() in {"content-type", "accept", "range", "authorization"}
+    }
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+        ) as client:
+            upstream_response = await client.request(
+                request.method,
+                upstream_url,
+                headers=headers,
+                content=await request.body(),
+            )
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError):
+        return JSONResponse({"detail": "远端东辰大脑暂未就绪"}, status_code=502)
+    response_headers = {
+        name: value
+        for name, value in upstream_response.headers.items()
+        if name.lower()
+        in {"content-type", "content-disposition", "cache-control", "content-range", "accept-ranges"}
+    }
+    return Response(
+        content=upstream_response.content,
+        status_code=upstream_response.status_code,
+        headers=response_headers,
+    )
 
 
 def append_event(record):

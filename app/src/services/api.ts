@@ -78,7 +78,16 @@ import type {
 } from '../types/dongchen';
 
 export function getApiBaseUrl() {
-  return (localStorage.getItem('dongchen_api_base') || import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:18765').replace(/\/+$/, '');
+  const customBase = localStorage.getItem('dongchen_api_base') || import.meta.env.VITE_API_BASE_URL;
+  if (customBase) return customBase.replace(/\/+$/, '');
+  if (typeof window === 'undefined') return 'http://127.0.0.1:18765';
+  const win = window as Window & { __TAURI__?: unknown; __DONGCHEN_ANDROID__?: unknown };
+  if (win.__TAURI__ || ['localhost', '127.0.0.1', ''].includes(window.location.hostname)) {
+    return 'http://127.0.0.1:18765';
+  }
+  if (Boolean(win.__DONGCHEN_ANDROID__)) return 'http://8.134.8.246/brain';
+  if (window.location.protocol.startsWith('http')) return `${window.location.origin}/brain`;
+  return 'http://127.0.0.1:18765';
 }
 export function setCustomApiBaseUrl(url: string) {
   if (!url.trim()) return localStorage.removeItem('dongchen_api_base');

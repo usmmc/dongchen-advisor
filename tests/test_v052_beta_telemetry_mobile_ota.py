@@ -1,6 +1,8 @@
 import zipfile
 from io import BytesIO
 
+import httpx
+
 from modules.beta_telemetry import redact_text
 
 
@@ -32,6 +34,44 @@ def test_cloud_beta_requires_client_token(monkeypatch, tmp_path):
     with TestClient(app) as client:
         response = client.post("/api/beta/telemetry", json={"client": {"tester_id": "beta-test"}})
     assert response.status_code == 401
+
+
+def test_brain_proxy_is_public_and_forwards_health(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from cloud_push import server
+
+    seen = {}
+    real_async_client = httpx.AsyncClient
+
+    def upstream_handler(request):
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"ok": True, "service": "brain"})
+
+    class MockAsyncClient:
+        def __init__(self, *, timeout):
+            self.client = real_async_client(
+                transport=httpx.MockTransport(upstream_handler), timeout=timeout
+            )
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            await self.client.aclose()
+
+        async def request(self, *args, **kwargs):
+            return await self.client.request(*args, **kwargs)
+
+    monkeypatch.setenv("CLOUD_CLIENT_TOKEN", "required-for-other-cloud-routes")
+    monkeypatch.delenv("BRAIN_ACCESS_TOKEN", raising=False)
+    monkeypatch.setenv("BRAIN_UPSTREAM_URL", "http://brain.internal:18765")
+    monkeypatch.setattr(server.httpx, "AsyncClient", MockAsyncClient)
+    with TestClient(server.app) as client:
+        response = client.get("/brain/api/system/health?detail=1")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "service": "brain"}
+    assert seen["url"] == "http://brain.internal:18765/api/system/health?detail=1"
 
 
 def test_mobile_zip_contains_no_traversal():
