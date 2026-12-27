@@ -9,6 +9,7 @@ import json
 import re
 import sqlite3
 from contextlib import suppress
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -17,16 +18,17 @@ from pydantic import BaseModel, Field
 from core import config, cost
 from memory.context import build_memory_context
 from memory.history import save_conversation
+from memory.temporal_parser import is_query_or_question
 from voice import tts
 from voice.persona import ADDRESS, CHAT_VOICE_MAX_CHARS, DONGCHEN_SYSTEM_PROMPT
 from voice.scripts import spoken_summary
 
 DEFAULT_URL = "https://api.minimaxi.com/v1/text/chatcompletion_v2"
 DEFAULT_MODEL = "MiniMax-M3"
-TIMEOUT = 30.0
+TIMEOUT = 35.0
 MAX_MESSAGE_CHARS = 2000
 MAX_HISTORY_CHARS = 600
-MAX_TOKENS = 1600
+MAX_TOKENS = 2400
 TEMPERATURE = 0.7
 DEFAULT_SESSION = "default"
 
@@ -101,6 +103,8 @@ def ready() -> tuple[bool, str]:
 def detect_intent(message: str) -> str:
     """轻量意图分流钩子：只识别类别，真正的分派留给对应模块。"""
     text = str(message or "")
+    if is_query_or_question(text) and re.search(r"日程|安排|待办|干啥|干嘛|有什么事|有啥事", text):
+        return "schedule"
     for name, pattern in INTENTS:
         if pattern.search(text):
             return name
@@ -158,18 +162,46 @@ def memory_block(context: dict[str, Any]) -> str:
         lines.extend(f"- {item.get('content')}（现状：{item.get('superseded_by_content','')}）" for item in dormant)
     if context.get("core_anchors") or context.get("associations"):
         lines.append("【主动联想与默认推断（必须直接采用，严禁反问已知信息）】")
-        lines.append(json.dumps(context.get("core_anchors", {}), ensure_ascii=False))
+        lines.append(json.dumps(_json_safe(context.get("core_anchors", {})), ensure_ascii=False))
         lines.extend(str(a.get("reason", "")) for a in context.get("associations", []))
         slots = context.get("inferred_slots", {})
         if slots.get("origin") and slots.get("destination"):
             lines.append(f"默认按从{slots['origin']}出发前往{slots['destination']}给出方案；结尾仅轻带一句如起点不同可告知")
+    overview = context.get("schedule_overview") or {}
+    if overview.get("items"):
+        lines.append("【今天与明天日程摘要】")
+        for item in overview["items"]:
+            lines.append(f"{item['date']} {item['time']} {item['title']}")
+    schedule = context.get("unified_schedule") or {}
+    if schedule.get("items"):
+        lines.append("【统一日程】" + schedule.get("date_label", ""))
+        for item in schedule["items"]:
+            lines.append(f"{item['time']} [{item.get('source_label', '记忆')}] {item['title']}")
+        if schedule.get("conflicts"):
+            lines.append("时间紧张提醒 " + json.dumps(schedule["conflicts"], ensure_ascii=False))
     if not lines:
         return ""
     return "【先生的长期信息（内部参考，自然带出，不要罗列）】\n" + "\n".join(lines)
 
 
+def _json_safe(value):
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items() if not isinstance(v, (bytes, bytearray, memoryview))}
+    if isinstance(value, (tuple, list)):
+        return [_json_safe(v) for v in value if not isinstance(v, (bytes, bytearray, memoryview))]
+    return value
+
+
 def build_messages(message: str, context: dict[str, Any]) -> list[dict[str, str]]:
     system = DONGCHEN_SYSTEM_PROMPT
+    now = datetime.now()
+    days = [now + timedelta(days=n) for n in range(3)]
+    weekday = lambda value: "星期" + "一二三四五六日"[value.weekday()]
+    system += (
+        f"\n【当前时空基准】今天是 {days[0]:%Y-%m-%d}（{weekday(days[0])}，现在 {now:%H:%M}），"
+        f"明天是 {days[1]:%Y-%m-%d}（{weekday(days[1])}），"
+        f"后天是 {days[2]:%Y-%m-%d}（{weekday(days[2])}）。"
+    )
     block = memory_block(context)
     if block:
         system += "\n" + block
@@ -179,6 +211,8 @@ def build_messages(message: str, context: dict[str, Any]) -> list[dict[str, str]
     for row in context.get("recent_history") or []:
         role = row.get("role")
         content = " ".join(str(row.get("content") or "").split())[:MAX_HISTORY_CHARS]
+        if role == "assistant" and content.startswith("先生，对话大脑这会儿连不上"):
+            continue
         if role in {"user", "assistant"} and content:
             messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": message})
@@ -269,33 +303,37 @@ async def complete(messages: list[dict[str, str]], client=None) -> tuple[str, di
         "messages": messages,
     }
     use_thinking = model().lower().startswith("minimax")
+    trivial = bool(re.fullmatch(r"\s*(?:你好|您好|嗨|在吗|谢谢|晚安)[！!。？?\s]*", messages[-1]["content"]))
     if use_thinking:
-        payload["thinking"] = {"type": "disabled"}
+        payload["thinking"] = {"type": "disabled" if trivial else "adaptive"}
     headers = {
         "Authorization": f"Bearer {api_key()}",
         "Content-Type": "application/json",
     }
     async def post(body):
-        if client is not None:
-            return await client.post(endpoint(), json=body, headers=headers, timeout=TIMEOUT)
-        async with httpx.AsyncClient(timeout=TIMEOUT) as http:
-            return await http.post(endpoint(), json=body, headers=headers)
+        for attempt in range(2):
+            try:
+                if client is not None:
+                    result = await client.post(endpoint(), json=body, headers=headers, timeout=TIMEOUT)
+                else:
+                    async with httpx.AsyncClient(timeout=TIMEOUT) as http:
+                        result = await http.post(endpoint(), json=body, headers=headers)
+                if result.status_code not in (502, 503, 504) or attempt:
+                    return result
+            except (httpx.TimeoutException, httpx.RemoteProtocolError):
+                if attempt:
+                    raise
 
     response = await post(payload)
     response_body = {}
     with suppress(ValueError):
         response_body = response.json()
     base = response_body.get("base_resp") if isinstance(response_body, dict) else {}
-    status_message = str((base or {}).get("status_msg") or "").lower()
-    rejected_thinking = (
-        "thinking" in payload
-        and (
-            response.status_code == 400
-            or (
-                (base or {}).get("status_code") not in (None, 0)
-                and any(word in status_message for word in ("thinking", "unknown", "invalid"))
-            )
-        )
+    status_message = str((base or {}).get("status_msg") or response_body.get("error") or "").lower()
+    rejected_thinking = "thinking" in payload and (
+        response.status_code == 400 or (base or {}).get("status_code") not in (None, 0)
+    ) and any(
+        word in status_message for word in ("thinking", "unknown", "invalid", "unsupported")
     )
     if rejected_thinking:
         payload.pop("thinking", None)
@@ -317,7 +355,164 @@ async def complete(messages: list[dict[str, str]], client=None) -> tuple[str, di
     return content, usage
 
 
+def _tool_definitions() -> list[dict[str, Any]]:
+    tools = [
+        {"type": "function", "function": {"name": "get_schedule", "description": "查询个人本地日程",
+         "parameters": {"type": "object", "properties": {"date_hint": {"type": "string"}},
+                        "required": ["date_hint"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "save_schedule_events", "description": "保存明确提出的日程",
+         "parameters": {"type": "object", "properties": {"events": {"type": "array", "items": {
+             "type": "object", "properties": {"date_hint": {"type": "string"},
+                 "time_label": {"type": "string"}, "title": {"type": "string"}},
+             "required": ["date_hint", "time_label", "title"], "additionalProperties": False}}},
+             "required": ["events"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "recall_memory", "description": "检索用户的长期记忆",
+         "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
+                        "required": ["query"], "additionalProperties": False}}},
+    ]
+    if config.enabled("WEB_SEARCH"):
+        tools.append({"type": "function", "function": {"name": "search_web", "description": "搜索实时网页信息",
+            "parameters": {"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
+                           "required": ["queries"], "additionalProperties": False}}})
+    return tools
+
+
+def _wants_tools(text: str) -> bool:
+    return model().lower().startswith(("minimax", "gpt-", "openai")) and bool(
+        detect_intent(text) == "schedule"
+        or re.search(r"记一下|记住|别忘了|提醒我|帮我安排|计划|综合|总结|对比|怎么选", text)
+    )
+
+
+async def _complete_with_tools(messages, text, context, new_memories, client):
+    """Run a short OpenAI-compatible function-call loop with graceful fallback."""
+    payload = {
+        "model": model(), "stream": False, "max_tokens": MAX_TOKENS,
+        "temperature": TEMPERATURE, "messages": list(messages),
+        "thinking": {"type": "adaptive"},
+        "tools": _tool_definitions(), "tool_choice": "auto",
+    }
+    headers = {"Authorization": f"Bearer {api_key()}", "Content-Type": "application/json"}
+
+    async def post(body):
+        for attempt in range(2):
+            try:
+                if client is not None:
+                    result = await client.post(endpoint(), json=body, headers=headers, timeout=TIMEOUT)
+                else:
+                    async with httpx.AsyncClient(timeout=TIMEOUT) as http:
+                        result = await http.post(endpoint(), json=body, headers=headers)
+                if result.status_code not in (502, 503, 504) or attempt:
+                    return result
+            except httpx.TimeoutException:
+                if attempt:
+                    raise
+
+    def rejected(response, body):
+        base = body.get("base_resp") or {}
+        detail = str(base.get("status_msg") or body.get("error") or "").lower()
+        return (response.status_code == 400 or base.get("status_code") not in (None, 0)) and any(
+            token in detail for token in ("tools", "tool_choice", "thinking", "unknown", "invalid", "unsupported")
+        )
+
+    for round_index in range(3):
+        body = {}
+        response = await post(payload)
+        with suppress(ValueError):
+            body = response.json()
+        if not isinstance(body, dict) or not body:
+            body = _json(response)
+        if rejected(response, body):
+            fallback = dict(payload)
+            detail = str((body.get("base_resp") or {}).get("status_msg") or body.get("error") or "").lower()
+            if "thinking" in detail:
+                fallback.pop("thinking", None)
+            if "tools" in detail or "tool_choice" in detail:
+                fallback.pop("tools", None)
+                fallback.pop("tool_choice", None)
+            elif not any(field in detail for field in ("thinking", "tools", "tool_choice")):
+                fallback.pop("thinking", None)
+                fallback.pop("tools", None)
+                fallback.pop("tool_choice", None)
+            response = await post(fallback)
+            body = _json(response)
+            if response.status_code >= 400:
+                raise RuntimeError(f"对话服务 HTTP {response.status_code}")
+            base = body.get("base_resp") or {}
+            if base.get("status_code") not in (None, 0):
+                raise RuntimeError(f"对话服务返回 {base.get('status_code')}：{base.get('status_msg') or '未知错误'}")
+            payload = fallback
+        if response.status_code >= 400:
+            raise RuntimeError(f"对话服务 HTTP {response.status_code}")
+        base = body.get("base_resp") or {}
+        if base.get("status_code") not in (None, 0):
+            raise RuntimeError(f"对话服务返回 {base.get('status_code')}：{base.get('status_msg') or '未知错误'}")
+        choices = body.get("choices") or []
+        if not choices:
+            raise RuntimeError("对话服务未返回内容")
+        choice = choices[0]
+        assistant = choice.get("message") or {}
+        calls = assistant.get("tool_calls") or []
+        if not calls:
+            return str(assistant.get("content") or ""), body.get("usage") or {}
+        # Preserve all provider-specific interleaved-thinking fields verbatim.
+        saved_message = {
+            "role": assistant.get("role", "assistant"),
+            "content": assistant.get("content") or "",
+            "tool_calls": calls,
+        }
+        for key in ("reasoning_content", "reasoning_details"):
+            if key in assistant:
+                saved_message[key] = assistant[key]
+        payload["messages"].append(saved_message)
+        for call in calls:
+            arguments = {}
+            function = call.get("function") or {}
+            name = function.get("name") or ""
+            with suppress(ValueError, TypeError):
+                arguments = json.loads(function.get("arguments") or "{}")
+            if not isinstance(arguments, dict):
+                arguments = {}
+            arguments = dict(arguments)
+            if name == "get_schedule":
+                from memory.schedule_hub import get_unified_schedule
+                result = get_unified_schedule(arguments.get("date_hint") or text)
+            elif name == "save_schedule_events":
+                from memory.neuro_engine import save_structured_events
+                from memory.schedule_hub import get_unified_schedule
+                result = save_structured_events(arguments.get("events") or [])
+                new_memories.extend(result)
+                refreshed = get_unified_schedule(text)
+                if refreshed.get("items"):
+                    context["requested_schedule"] = refreshed
+                    context["unified_schedule"] = refreshed
+            elif name == "recall_memory":
+                from memory.neuro_engine import recall_guided
+                result = recall_guided(arguments.get("query") or text, limit=6)
+            elif name == "search_web" and config.enabled("WEB_SEARCH"):
+                from modules.web_search import search_and_synthesize
+                result = await search_and_synthesize(arguments.get("queries") or [text], client=client)
+                context["web_context"] = result.get("context_block", "")
+            else:
+                result = {"error": "unknown or disabled tool"}
+            payload["messages"].append({"role": "tool", "tool_call_id": call.get("id", ""),
+                                        "name": name, "content": json.dumps(result, ensure_ascii=False, default=str)})
+        if round_index == 1:
+            payload.pop("tools", None)
+            payload.pop("tool_choice", None)
+    return "", {}
+
+
 def _fallback_text(context: dict[str, Any], reason: str) -> str:
+    schedule = context.get("requested_schedule") or context.get("unified_schedule") or {}
+    if detect_intent(str(context.get("current_message") or "")) == "schedule" and schedule.get("items"):
+        rows = [
+            f"{item.get('time', '待定')} [{item.get('source_label', '记忆')}] {item.get('title', '')}"
+            for item in schedule["items"]
+        ]
+        return ensure_address(
+            f"{schedule.get('date_label', '日程')}，我查到：\n" + "\n".join(rows)
+        )
     notes = [str(item.get("content")) for item in (context.get("memories") or [])[:3]]
     body = f"{ADDRESS}，对话大脑这会儿连不上（{reason}），我先用本地记忆陪你。"
     if notes:
@@ -336,11 +531,19 @@ async def reply(
     text = str(message or "").strip()[:MAX_MESSAGE_CHARS]
     session = str(session_id or DEFAULT_SESSION).strip() or DEFAULT_SESSION
     context = build_memory_context(text, session)
+    context["current_message"] = text
     try:
         from memory.neuro_engine import ingest_message_sync
         new_memories = ingest_message_sync(text)
     except Exception:  # noqa: BLE001 - 记事失败不影响陪聊
         new_memories = []
+    if any(m.get("category") in {"event", "date"} for m in new_memories):
+        with suppress(Exception):
+            from memory.schedule_hub import get_unified_schedule
+            refreshed = get_unified_schedule(text)
+            if refreshed.get("items"):
+                context["requested_schedule"] = refreshed
+                context["unified_schedule"] = refreshed
     save_conversation(session, "user", text)
 
     web_result = {}
@@ -354,7 +557,10 @@ async def reply(
         degraded, reason = True, "未配置 MINIMAX_API_KEY"
     else:
         try:
-            raw, usage = await complete(build_messages(text, context), client)
+            if _wants_tools(text):
+                raw, usage = await _complete_with_tools(build_messages(text, context), text, context, new_memories, client)
+            else:
+                raw, usage = await complete(build_messages(text, context), client)
         except httpx.TimeoutException as exc:
             detail = str(exc).strip()[:80]
             degraded = True
@@ -394,7 +600,13 @@ async def reply(
     except RuntimeError:
         pass
 
-    intent = "route" if context.get("inferred_slots", {}).get("destination") else detect_intent(text)
+    intent = (
+        "route"
+        if context.get("inferred_slots", {}).get("destination")
+        else "schedule"
+        if any(m.get("category") in {"event", "date"} for m in new_memories)
+        else detect_intent(text)
+    )
     result: dict[str, Any] = {
         "reply_text": reply_text,
         "voice_text": voice_text,

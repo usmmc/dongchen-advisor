@@ -147,14 +147,14 @@ def test_timeout_degrade():
 
     store.create_memory({"category": "preference", "content": "喜欢喝美式"})
     result = run("下午茶推荐什么", handler)
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert result["degraded"] is True
     assert "超时" in result["reason"]
     assert result["reply_text"].startswith(ADDRESS)
     assert "喜欢喝美式" in result["reply_text"]
     assert len(result["voice_text"]) <= CHAT_VOICE_MAX_CHARS
     assert cost.summary()["today"]["chat"] == 0
-    assert get_recent_context(SESSION, 10)[-1]["role"] == "assistant"
+    assert get_recent_context(SESSION, 10)[-1]["role"] == "user"
 
 
 def test_no_key_degrade(monkeypatch):

@@ -22,4 +22,10 @@ def get_recent_context(session_id: str, max_turns: int = 10) -> list[dict[str, A
             "SELECT id, session_id, role, content, voice_summary, created_at FROM conversations "
             "WHERE session_id=? ORDER BY id DESC LIMIT ?", (session_id, max_turns)
         ).fetchall()
-    return [dict(row) for row in reversed(rows)]
+    return [
+        dict(row) for row in reversed(rows)
+        if not (
+            row["role"] == "assistant"
+            and str(row["content"] or "").startswith("先生，对话大脑这会儿连不上")
+        )
+    ]

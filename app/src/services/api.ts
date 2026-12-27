@@ -1462,8 +1462,13 @@ export async function sendChatMessage(
     };
   }
 
-  // 4. 查看提醒列表
-  if (!isRememberRequest && !isRouteRequest && /查看提醒|提醒列表|有什么提醒|待办|日程/.test(q)) {
+  // 4. 仅当先生明确要求查看「定时提醒列表/管理提醒」时直接查 /api/reminders；
+  // 所有自然语言日程/待办问答（如「明天的日程」「明天要干啥」「这周有什么安排」）统一交由 /api/chat 双源聚合记忆事件 + 定时计划
+  if (
+    !isRememberRequest &&
+    !isRouteRequest &&
+    /^(?:查看|打开|列出)?(?:所有|全部)?(?:定时)?提醒(?:列表|规则)?$|^(?:我)?有哪些定时提醒/.test(q)
+  ) {
     const list = await fetchReminders();
     const richCards: RichChatCard[] =
       list.length > 0

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from core import db
-from memory import extractor, profile, weights
+from memory import extractor, profile, temporal_parser, weights
 from memory import model_router as mr
 from memory import neuro_engine as ne
 
@@ -28,7 +28,7 @@ def _plan(rows):
     for r in rows:
         text=r['content']
         norm=re.sub('[^一-龥a-z0-9]','',text.lower())
-        if r['source']=='auto' and not r['pinned'] and (len(norm)<2 or re.fullmatch('(?:可能(?:会)?|也许|大概|不确定|不知道|不清楚|似乎|应该|随便|好像|然后|那个|谢谢|是的|的了|我觉得|我认为|maybe|notsure|idk)(?:吧|呢|吗|啦|呀|是|)*|嗯+|啊+|哦+|哈哈+|[吧吗呢的了]+',norm) or re.search('吗[？?]?$|[？?]$',text)):
+        if r['source']=='auto' and not r['pinned'] and (temporal_parser.is_query_or_question(text) or len(norm)<2 or re.fullmatch('(?:可能(?:会)?|也许|大概|不确定|不知道|不清楚|似乎|应该|随便|好像|然后|那个|谢谢|是的|的了|我觉得|我认为|maybe|notsure|idk)(?:吧|呢|吗|啦|呀|是|)*|嗯+|啊+|哦+|哈哈+|[吧吗呢的了]+',norm) or re.search('吗[？?]?$|[？?]$',text)):
             yield 'noisy_extraction',r,None
             continue
         r.update(norm=norm,keys=ne._index_keywords(norm),vec=mr.unpack_vector(r['embedding']))
@@ -92,6 +92,23 @@ def discover_and_repair(run_id=None,*,dry_run=False,allow_remote_embed=False):
     def log(kind,ids,cause,action):
         issues.append(issue(con,run_id,kind,ids,cause,cause,action))
     with db.connect() as con:rows=_active(con)
+    for row in rows:
+        if row['category'] not in ('event', 'episode', 'date'):
+            continue
+        from datetime import datetime
+        try:
+            ref = datetime.fromisoformat(row['recorded_at'])
+        except ValueError:
+            continue
+        events = temporal_parser.extract_atomic_schedule_events(row['content'], ref)
+        if len(events) >= 2:
+            ne.save_structured_events(events, ref, ignore_neuron_ids={row['id']})
+            with db.connect() as con:
+                ne._retire(con, row, now)
+                con.execute('DELETE FROM memories WHERE id=?', (row['legacy_memory_id'],))
+                con.execute("UPDATE prospective_triggers SET status='dismissed' WHERE neuron_id=?", (row['id'],))
+                log('compound_schedule', [row['id']], row['content'], 'split atomic events')
+    with db.connect() as con:rows=_active(con)
     plan=list(_plan(rows))
     stale=[r for r in rows if len(r['embedding'] or b'')!=4*mr.LOCAL_DIM]
     texts=[r['content'] for r in stale]
@@ -108,6 +125,9 @@ def discover_and_repair(run_id=None,*,dry_run=False,allow_remote_embed=False):
             ids=[old['id']]
             if new:ids.append(new['id'])
             ne._retire(con,old,now,new and new['id'])
+            if kind == 'noisy_extraction':
+                con.execute('DELETE FROM memories WHERE id=?', (old['legacy_memory_id'],))
+                con.execute("UPDATE prospective_triggers SET status='dismissed' WHERE neuron_id=?", (old['id'],))
             if kind=='near_duplicate':
                 cur=con.execute('SELECT * FROM mem_neurons WHERE id=?',(new['id'],)).fetchone()
                 tags=ne._json(sorted(ne._semantic(cur)|ne._semantic(old)))
@@ -135,7 +155,10 @@ def discover_and_repair(run_id=None,*,dry_run=False,allow_remote_embed=False):
         nid=r['id']
         if r['kind']=='episode':
             with db.connect() as con: entities={x[0] for x in con.execute('SELECT name FROM mem_entities JOIN mem_entity_links ON entity_id=id WHERE neuron_id=?',(nid,))}
-            for tag in sorted(ne._semantic(r)|entities):groups[r['tree_id'],tag].append(nid)
+            for tag in sorted(ne._semantic(r)|entities):
+                if tag.startswith(('date:','time:')) or tag in {'日程','auto','manual','早上','上午','中午','下午','傍晚','晚上','明天','今天','后天'}:
+                    continue
+                groups[r['tree_id'],tag].append(nid)
         if r['importance']>=3 and nid not in connected:
             neighbor=max((o for o in rows if o['id']!=nid),key=lambda o:(len(keys[nid]&keys[o['id']]),o['tree_id']==r['tree_id'],mr.cosine_similarity(mr.unpack_vector(r['embedding']),mr.unpack_vector(o['embedding']))),default=None)
             with db.connect() as con:

@@ -10,6 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from core import config
+from memory.temporal_parser import extract_timeline_items_from_text
 
 
 def build_visual_scene(message: str, reply_text: str, intent: str, context: dict, cards: list | None = None, web_search: dict | None = None) -> dict:
@@ -19,6 +20,10 @@ def build_visual_scene(message: str, reply_text: str, intent: str, context: dict
                  'centralLabel': message[:40], 'memoryNodes': [{'label': str(v), 'type': k} for k, v in anchors.items() if v] + [{'label': m.get('content', '')} for m in context.get('memories', [])[:6]],
                  'inferences': context.get('associations', []), 'webNodes': sources, 'takeaways': [s.strip(' -*\n')[:100] for s in re.split('[。！\n]', reply_text) if s.strip(' -*\n')][:3]}
     times = re.findall(r'(\d{1,2}[:：]\d{2}|上午|下午|晚上|早上|中午)\s*([^\n。；]{1,100})', reply_text)
+    parsed_timeline = extract_timeline_items_from_text(reply_text)
+    schedule_relevant = intent in {'timeline', 'schedule', 'reminder'} or bool(
+        re.search(r'今天|明天|后天|这周|下周|日程|安排|待办|提醒|记住|事件', message)
+    )
     if intent == 'route' or slots.get('destination'):
         origin, destination = slots.get('origin') or anchors.get('residence_city', ''), slots.get('destination', '')
         evidence = reply_text + ' '.join(r.get('excerpt', '') for r in sources)
@@ -32,8 +37,23 @@ def build_visual_scene(message: str, reply_text: str, intent: str, context: dict
         temp = re.search(r'-?\d+\s*(?:[~—至到-]\s*-?\d+)?\s*(?:℃|°C|度)', reply_text)
         motif = next((v for k, v in [('雨', 'rain'), ('风', 'wind'), ('云', 'cloud'), ('晚', 'night')] if k in reply_text), 'sun')
         scene.update(kind='weather_scene', theme='weather', city=slots.get('city') or anchors.get('residence_city', ''), condition=motif, tempRange=temp[0] if temp else '待核实', motif=motif, tip=reply_text[:100])
-    elif len(times) >= 2 or intent in {'timeline', 'schedule', 'reminder'}:
-        scene.update(kind='timeline', theme='timeline', items=[{'time': t, 'label': s[:24], 'detail': s} for t, s in times] or [{'time': '待定', 'label': message[:24], 'detail': reply_text[:100]}])
+    elif schedule_relevant or len(parsed_timeline) >= 2 or len(times) >= 2:
+        schedule_items = (context.get('unified_schedule') or {}).get('items') or []
+        if schedule_items and schedule_relevant:
+            timeline = [{'time': item.get('time', '待定'), 'label': item.get('title', '')[:24],
+                         'detail': f"[{item.get('source_label', '记忆')}] {item.get('title', '')}",
+                         'date': item.get('date'), 'sort_minutes': item.get('sort_minutes', 9999)}
+                        for item in schedule_items]
+        elif parsed_timeline:
+            timeline = [{'time': item['time_label'], 'label': item['title'][:24],
+                         'detail': item['title'], 'date': item['event_date'],
+                         'sort_minutes': item['sort_minutes']} for item in parsed_timeline]
+        else:
+            timeline = [{'time': t, 'label': s[:24], 'detail': s} for t, s in times]
+        if not timeline:
+            timeline = [{'time': '待定', 'label': message[:24], 'detail': reply_text[:100]}]
+        scene.update(kind='timeline', theme='timeline', items=sorted(
+            timeline, key=lambda item: (item.get('date') or '', item.get('sort_minutes', 9999))))
     elif intent == 'shopping' or (cards and any('price' in c for c in cards)):
         scene.update(kind='comparison', theme='compare', items=[{'name': c.get('name', '备选方案'), 'price': c.get('price', c.get('budget_hint', '待核实')), 'score': c.get('score'), 'pro': c.get('reason', ''), 'con': c.get('con', '请核实适用条件'), 'url': c.get('url', c.get('map_url', ''))} for c in cards or []])
     elif sources or intent in {'knowledge', 'memory'}:

@@ -1,9 +1,9 @@
 # 东辰 · 私人生活顾问（Dongchen Advisor）
 
-> 运行在本机的原生桌面私人生活 AI 顾问（v0.5.0）——**自进化的认知记忆森林，声画一体的流苏银全息管家**。  
-> 以 **可自训练神经时态认知记忆森林（Neuro-Temporal Cognitive Memory Forest + Autonomous Trainer）** 为核心大脑，融合隐式锚点联想与免 Key 国内多引擎联网搜索、强制开启的三级全息回答可视化、60 FPS 球体边缘发射长行程纯直线电路字幕、2.5D 流苏银全息 HUD 与 `Tone.js + uisfx` 全场景影院声学系统，并提供 macOS Apple Silicon Tauri v2 原生客户端与云端 Ed25519 签名 OTA 实时推送更新。
+> 运行在本机的原生桌面私人生活 AI 顾问（v0.5.1）——**自进化的认知记忆森林，声画一体的流苏银全息管家**。  
+> 以 **可自训练神经时态认知记忆森林（Neuro-Temporal Cognitive Memory Forest + Autonomous Trainer）** 与 **`MiniMax-M3` 原生自适应思考 + 工具调度大脑** 为核心，融合中文乱序多时段原子日程解析、记忆事件与定时计划双源日程中枢、隐式锚点联想与免 Key 国内多引擎联网搜索、强制开启的三级全息回答可视化、60 FPS 球体边缘发射长行程纯直线电路字幕、2.5D 流苏银全息 HUD 与 `Tone.js + uisfx` 全场景影院声学系统，并提供 macOS Apple Silicon Tauri v2 原生客户端与云端 Ed25519 签名 OTA 实时推送更新。
 
-![Version](https://img.shields.io/badge/Version-0.5.0-E6ECF5?style=flat)
+![Version](https://img.shields.io/badge/Version-0.5.1-E6ECF5?style=flat)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
@@ -15,8 +15,13 @@
 
 ---
 
-## 最新版本亮点（v0.4.0 – v0.5.0）
+## 最新版本亮点（v0.4.0 – v0.5.1）
 
+- **对话大脑深度进化：乱序多时段拆解、双源日程中枢与 `MiniMax-M3` 原生工具调度（v0.5.1）**：
+  - **中文乱序多时段原子解析**（`memory/temporal_parser.py`，复用 `cn2an` + `chinesecalendar`）：一口气乱序说完「晚上七点聚会、早上早八课、中午一点半检查、下午打球」，自动锚定公历日期、按早→晚原子拆存并重排全息时间轴卡片。
+  - **严密「提问 vs 记事」门禁 + 脏记忆自愈**：精准拦截口语问句（如「明天要干啥 / 明天的日程」），杜绝误存为事件或提醒触发器，并通过 `data_curator.py` 自动清理历史脏数据。
+  - **记忆事件 + 定时计划双源日程中枢**（`memory/schedule_hub.py`）：统一聚合 `reminders` 定时计划与 `mem_neurons`/`memories` 记忆事件并按 24 小时序去重排期、主动提示紧邻时段衔接。
+  - **`MiniMax-M3` 原生 `thinking: adaptive` + Function Calling**：接通 `get_schedule` / `save_schedule_events` / `recall_memory` / `search_web` 4 工具与交错思考上下文保留，根治二进制向量导致的 JSON 序列化假性断连并自动过滤历史降级噪声。
 - **全自动高强度记忆训练与持续数据自愈（v0.5.0）**：
   - **7 类记忆隐患自动巡检与修复**（`memory/data_curator.py`）：自动发现并修复活跃双时态冲突、近重复碎片、实体别名割裂（`春城↔昆明`、`我妈↔妈妈`）、孤立高价值节点、低信号噪声提取、失效向量/胶囊以及重复情景结晶；同步刷新本地动态 IDF 词权表。
   - **在线微训练 + 后台周期高强度巡检**（`memory/trainer.py`, `memory/weights.py`）：对话后异步采集 10 维召回特征与隐式纠偏/采纳信号，结合 L2 正则 Pairwise Logistic（AdaGrad）、赫布突触可塑性（STDP）与指向器坐标精调持续优化排序权重；默认开启后台全自动高强度巡检（每 15 分钟 + 凌晨 Sleep-Time）。

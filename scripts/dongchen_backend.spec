@@ -16,18 +16,21 @@ voice.persona voice.memory_extractor
 memory.router memory.associator memory.context memory.extractor memory.history
 memory.model_router memory.neuro_engine memory.profile memory.store
 memory.weights memory.data_curator memory.evaluator memory.trainer memory.training_api
+memory.temporal_parser memory.schedule_hub cn2an proces chinese_calendar
 modules.briefing modules.health modules.life_advisor modules.news_advisor
 modules.reminders modules.shopping_advisor modules.sysadmin modules.task_router
+modules.schedule_hub
 modules.telemetry modules.cloud_push modules.web_search modules.visual_scene
 core.config core.cost core.db core.ws core.runtime_hooks core.settings core.main
 trafilatura
 """.split()
 imports += collect_submodules('trafilatura')
+datas = collect_data_files('trafilatura') + collect_data_files('cn2an') + collect_data_files('chinese_calendar')
 
 analysis = Analysis(
     [str(root / 'core/backend_entry.py')],
     pathex=[str(root)],
-    datas=collect_data_files('trafilatura'),
+    datas=datas,
     hiddenimports=imports,
     excludes=['pytest', 'ruff', 'tkinter', '_pytest'],
 )

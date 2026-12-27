@@ -13,7 +13,7 @@ from functools import lru_cache
 
 from core import db, runtime_hooks
 from memory import model_router as mr
-from memory import weights
+from memory import temporal_parser, weights
 
 LOGGER=logging.getLogger(__name__)
 ROOTS={'work':'工作与项目','family':'家庭与人际','health':'健康与作息','lifestyle':'饮食与消费品味','schedule':'行程与日常计划'}
@@ -215,7 +215,12 @@ def ingest_message_sync(message):
         _norm,
     )
     result=[]
+    if temporal_parser.is_query_or_question(message):
+        return result
     if _is_question(message): return result
+    events = temporal_parser.extract_atomic_schedule_events(message)
+    if events:
+        return save_structured_events(events)
     with db.connect() as con:
         known=[dict(r) for r in con.execute(
             'SELECT n.content,n.tags,n.importance,n.legacy_memory_id AS id,'
@@ -274,6 +279,86 @@ def ingest_message_sync(message):
                 item['importance'] = int(row['importance'])
                 result.append(item)
     return result
+
+
+def save_structured_events(events, ref_dt=None, *, ignore_neuron_ids=None):
+    """Persist normalized schedule events with embeddings prepared before writing."""
+    normalized = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        title = str(event.get('title') or '').strip()
+        if not title or temporal_parser.is_query_or_question(title):
+            continue
+        if event.get('event_date') and event.get('sort_minutes') is not None:
+            normalized.append(event)
+            continue
+        hint = event.get('date_hint') or event.get('event_date') or '今天'
+        parsed = temporal_parser.extract_atomic_schedule_events(
+            f"{hint} {event.get('time_label') or ''} {title}", ref_dt
+        )
+        normalized.extend(parsed)
+    unique = {}
+    for event in normalized:
+        key = (event['event_date'], event['sort_minutes'], re.sub(r'\W', '', event['title']).lower())
+        unique[key] = event
+    pending = list(unique.values())
+    if not pending:
+        return []
+    vectors, model = mr.embed_texts([e['content'] for e in pending])
+    saved = []
+    ignored_ids = set(ignore_neuron_ids or ())
+    with db.connect() as con:
+        con.execute('BEGIN IMMEDIATE')
+        existing_keys = set()
+        existing_rows = con.execute(
+            "SELECT n.id,n.content,n.tags,n.recorded_at FROM mem_neurons n LEFT JOIN memories m "
+            "ON m.id=n.legacy_memory_id WHERE n.state='ACTIVE' AND "
+            "(COALESCE(m.category,n.kind) IN ('event','date','episode') OR n.tags LIKE '%date:%')"
+        ).fetchall()
+        for row in existing_rows:
+            if row['id'] in ignored_ids:
+                continue
+            try:
+                recorded = datetime.fromisoformat(row['recorded_at']).replace(tzinfo=None)
+            except (TypeError, ValueError):
+                recorded = ref_dt
+            for current in temporal_parser.extract_atomic_schedule_events(row['content'], recorded):
+                existing_keys.add((
+                    current['event_date'], current['sort_minutes'],
+                    re.sub(r'\W', '', current['title']).lower(),
+                ))
+        for event, vec in zip(pending, vectors, strict=True):
+            event_key = (
+                event['event_date'], event['sort_minutes'],
+                re.sub(r'\W', '', event['title']).lower(),
+            )
+            if event_key in existing_keys:
+                continue
+            tags = ['auto', *event['tags']]
+            existing = con.execute(
+                "SELECT id FROM mem_neurons WHERE state='ACTIVE' AND content=?", (event['content'],)
+            ).fetchone()
+            if existing:
+                continue
+            now = _now()
+            cur = con.execute(
+                'INSERT INTO memories(category,content,tags,importance,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
+                ('event', event['content'], _json(tags), 4, 'auto', now, now),
+            )
+            legacy_id = cur.lastrowid
+            nid = _put(con, event['content'], 'event', tags, 4, 'auto', legacy_id, embedded=([vec], model))
+            con.execute(
+                'INSERT INTO prospective_triggers(id,neuron_id,tree_id,title,spoken_prompt,trigger_type,trigger_expr,created_at) '
+                'VALUES(?,?,?,?,?,?,?,?)',
+                (_id(), nid, 'schedule', event['title'], '先生，记得：' + event['title'], 'time_window',
+                 _json({'date': event['event_date'], 'time': event['time_label'], 'period': event['period']}), now),
+            )
+            saved.append(dict(event, id=legacy_id, neuron_id=nid, category='event', tags=tags, importance=4, source='auto'))
+            existing_keys.add(event_key)
+    if saved:
+        _emit_memory_updated('created', len(saved))
+    return sorted(saved, key=lambda x: (x['event_date'], x['sort_minutes']))
 
 def _items(data,key):
     values=data.get(key) if isinstance(data,dict) else None

@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 
-APP_VERSION = os.getenv("DONGCHEN_APP_VERSION", "0.5.0").strip() or "0.5.0"
+APP_VERSION = os.getenv("DONGCHEN_APP_VERSION", "0.5.1").strip() or "0.5.1"
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = (
     Path(os.environ["DONGCHEN_DATA_DIR"]).expanduser()

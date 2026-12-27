@@ -91,11 +91,13 @@ def _norm(text: Any) -> str:
 
 
 def _is_question(text: str) -> bool:
+    from memory.temporal_parser import is_query_or_question
+
     # Explicit remember commands can end with a polite question form. They are
     # instructions to save a fact, unlike recall questions such as "还记得吗".
     if _explicit_remember(text):
         return False
-    return any(marker in text for marker in QUESTION_MARKERS)
+    return is_query_or_question(text) or any(marker in text for marker in QUESTION_MARKERS)
 
 
 def _hedged(clause: str) -> bool:

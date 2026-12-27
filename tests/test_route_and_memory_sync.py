@@ -49,8 +49,8 @@ def _chat_body(text="先生，收到。"):
 def test_route_intent_and_minimax_chat_payload():
     assert chat.detect_intent("请规划从翠湖到滇池怎么走") == "route"
     assert chat.detect_intent("给我安排一日游") == "route"
-    assert chat.MAX_TOKENS == 1600
-    assert chat.TIMEOUT == 30.0
+    assert chat.MAX_TOKENS == 2400
+    assert chat.TIMEOUT == 35.0
 
     config.env = {"MINIMAX_API_KEY": "fake", "MINIMAX_CHAT_MODEL": "MiniMax-M3"}
     seen = []
@@ -67,7 +67,7 @@ def test_route_intent_and_minimax_chat_payload():
     assert "reply_text" in content
     assert usage["total_tokens"] == 7
     assert seen[0]["thinking"] == {"type": "disabled"}
-    assert seen[0]["max_tokens"] == 1600
+    assert seen[0]["max_tokens"] == 2400
 
 
 @pytest.mark.parametrize(
@@ -231,7 +231,7 @@ def test_minimax_embeddings_record_costs_without_locking_memory_writes(monkeypat
 
     monkeypatch.setattr(httpx, "post", post)
     [saved] = neuro_engine.ingest_message_sync("帮我记住明天下午三点要和团队评审认知记忆方案好吗？")
-    assert saved["content"] == "明天下午三点要和团队评审认知记忆方案"
+    assert saved["content"].endswith("15:00（下午）和团队评审认知记忆方案")
     created = store.create_memory({"content": "原始内容"})
     updated = store.update_memory(created["id"], {"content": "更新内容"})
     assert updated["content"] == "更新内容"
