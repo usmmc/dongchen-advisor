@@ -23,9 +23,13 @@
   - **记忆事件 + 定时计划双源日程中枢**（`memory/schedule_hub.py`）：统一聚合 `reminders` 定时计划与 `mem_neurons`/`memories` 记忆事件并按 24 小时序去重排期、主动提示紧邻时段衔接。
   - **`MiniMax-M3` 原生 `thinking: adaptive` + Function Calling**：接通 `get_schedule` / `save_schedule_events` / `recall_memory` / `search_web` 4 工具与交错思考上下文保留，根治二进制向量导致的 JSON 序列化假性断连并自动过滤历史降级噪声。
 - **全自动高强度记忆训练与持续数据自愈（v0.5.0）**：
-  - **7 类记忆隐患自动巡检与修复**（`memory/data_curator.py`）：自动发现并修复活跃双时态冲突、近重复碎片、实体别名割裂（`春城↔昆明`、`我妈↔妈妈`）、孤立高价值节点、低信号噪声提取、失效向量/胶囊以及重复情景结晶；同步刷新本地动态 IDF 词权表。
-  - **在线微训练 + 后台周期高强度巡检**（`memory/trainer.py`, `memory/weights.py`）：对话后异步采集 10 维召回特征与隐式纠偏/采纳信号，结合 L2 正则 Pairwise Logistic（AdaGrad）、赫布突触可塑性（STDP）与指向器坐标精调持续优化排序权重；默认开启后台全自动高强度巡检（每 15 分钟 + 凌晨 Sleep-Time）。
-  - **64 项中文黄金基准与影子门禁回滚**（`memory/evaluator.py`）：内置 6 大套件 64 项评测用例 + 真实库对抗盲区自检；新权重必须通过 **忌口安全率 = 100%** 且综合分不降的影子验证才原子晋升，支持在记忆面板一键训练与原子回滚。
+  - **7 类记忆隐患自动巡检与修复**（`memory/data_curator.py`）：自动发现并修复活跃双时态冲突、近重复碎片、实体别名割裂（`春城↔昆明`、`我妈↔妈妈`）、孤立高价值节点、低信号噪声提取、失效向量/胶囊以及重复情景结晶；远程嵌入（`embedding`+`embed_model`）与 192 维本地侧车向量（`embedding_local`）分开保存，只补本地侧车不覆盖远程向量；同步刷新本地动态 IDF 词权表。
+  - **在线微训练 + 后台周期高强度巡检**（`memory/trainer.py`, `memory/weights.py`）：对话后异步采集 10 维召回特征与隐式纠偏/采纳信号，梯度只进入 `mem_pending_weight_updates` 待合并队列，下一个门禁周期由 `_apply_pending_updates` 并入候选权重，不再直接保存/激活版本；结合 L2 正则 Pairwise Logistic（AdaGrad）、赫布突触可塑性（STDP）与指向器坐标精调持续优化排序权重；默认开启后台全自动高强度巡检（每 15 分钟 + 凌晨 Sleep-Time）。
+  - **64 项中文黄金基准与影子门禁回滚**（`memory/evaluator.py`）：「6 大套件 64 项」v1 基准已饱和，现冻结为 `bench_v1_smoke` 只作回归冒烟护栏；门禁改读按人设隔离的 **Memory Bench v2 dev 集**（`evaluate_dev_benchmark()`，带 `MRR_NOISE_MARGIN=0.01` 噪声阈值；test 集只做发版复核）——要求 **忌口安全率 = 100%**、**冲突误退隐率 ≤ 2%**、v1 冒烟不回归、dev 综合分不降且 MRR 增益超过噪声才原子晋升；另有真实库对抗盲区自检与记忆面板一键训练/原子回滚。长期路线见 [记忆与回答训练推进规划](docs/planning/PLAN-training.md)。
+  - **P1 评测体系 v2**（`memory/bench_v2.py`、`memory/answer_bench.py`、`scripts/replay_answers.py`）：6 合成人设 × 156 条记忆、按人设隔离 train/dev/test 的 Memory Bench v2（406 用例/人设：改写、隐式联想、双时态唤醒、忌口、反事实、口语噪声、多轮纠错、冲突精确率、200 条抽取、日程、500/2000 规模干扰）；8 场景 × 15 = 120 条 Answer Bench v1（规则检查器 + 版本化 LLM 裁判 Prompt）与离线回放工具；首份基线与已知缺口见规划 §11。
+  - **P2 训练信号 / 上下文 / 抽取落地**（`memory/context.py`、`memory/extractor.py`、`memory/neuro_engine.py`、`memory/trainer.py`）：注入记忆带 `[mN]` 短 ID 并以 `used_memory_ids` 做显式引用监督（奖励分层 explicit 1.0 / memory_citation .5 / reply_grounding .25 / continuation .25、引用难负例、意图权重 ≥30 对才独立）；上下文 1200 字预算、忌口/锚点必带、日程按目标日期注入；快槽冲突二次确认（不一致只标记不退隐）；赫布只更新本轮激活纤维；抽取加第一人称陈述兜底、转述守卫、本地语义去重（dev 抽取 200 例 recall/precision 1.0、冲突误退隐 0、忌口安全率 1.0）；检索加中文 trigram FTS5/向量/实体预筛（2000 节点 dev p95 49→34 ms），门禁新增 p95 增幅 ≤20% 且 ≤80 ms、训练周期 ≤60 s 护栏。数值与验证见规划 §12–§14。
+  - **P3 回答训练闭环落地**（`voice/answer_store.py`、`voice/prompt_versions.py`、`voice/answer_guard.py`、`memory/intent_classifier.py`、`voice/fewshot.py`、`voice/prompt_optimizer.py`）：回答回合与反馈闭环（👍/👎/纠正、语音纠错映射上一条回答）、Prompt 版本库（builtin + 会话级灰度 + 人工发布）、生成后规则校验（忌口/日程覆盖/对外操作需确认）失败自动重生成 1 次、字符 bigram 意图分类器 + 工具调用策略评测（precision .9677 / recall 1.0 / accuracy .9917）、动态少样本默认关闭（`FEWSHOT_EXAMPLES=1` 或 `--fewshot` 开启）、离线 Prompt 优化器只落 candidate 不自动发布。数值与验证见规划 §17。
+  - **P4 持续运营落地**（`memory/nightly.py`、`modules/beta_telemetry.py`、`memory/neuro_engine.py`）：**夜间流水线** 03:15 巩固 → 记忆训练（dev 门禁）→ Answer Bench 抽样回放（默认 20 条）→ 每天一份中文日报（`mem_training_runs.report_json`；`GET /api/memory/training/daily-report`、`POST /api/memory/training/nightly`），记忆面板新增「立即生成训练日报」按钮与「每日训练日报」卡片；**Beta 数据飞轮**新增 `beta_include_answers` 开关（env `BETA_INCLUDE_ANSWERS`，**默认关闭、单独授权**），开启后 `/api/beta/export|submit` 才带脱敏的 `answer_episodes` 与 `answer_feedback`（`redact_obj` + 姓名/地址/医疗信息启发式），云端 `telemetry_merged` 支持 `kind=answer_episodes|answer_feedback`；**`wipe_neuron` 遗忘级联**到引用该记忆的 answer_episodes、其 answer_feedback 与少样本池（摘要中出现的记忆摘录替换为 `[已遗忘]`）。数值与边界见规划 §18。
 - **全场景流苏全息声学系统（v0.5.0）**：
   - 集成开源 **`Tone.js` (MIT) + `uisfx` (MIT 代码 + CC0 精选音色)** 双引擎（`app/src/lib/soundEngine.ts`），零外网离线发声：完整编排 **6.45 秒四幕开屏仪式精确音画同步配乐**、18 项 HUD 交互与状态音效、限频电路字幕导电微音、MiniMax TTS `-10 dB` 智能闪避，并在设置面板提供独立开关、音量、4 档音色主题与一键重播试听。
 - **隐式锚点联想 + 免 Key 国内实时联网搜索 + 全息回答可视化（v0.4.0）**：
@@ -35,6 +39,19 @@
 - **60 FPS 球体发射长行程直线字幕与流苏银美术精雕（v0.3.1 – v0.5.0）**：
   - 左侧安全区纯直线电路字幕引擎（`circuitGlyphEngine.ts`）：右侧光束直接自中央球体左缘轮廓发射、上下左自视口边界长行程汇入，零节点零转折零 `shadowBlur`；叠加实时 7 柱冰银声学频谱轨。
   - 新增深空天球经纬纵深、球体 1:1 GPU 耦合菲涅尔光壳与 120 刻度游标星盘、开屏奇点超新星光爆与核心在线纹章、光刻折角全息卡片框架与声波共鸣环。
+
+---
+
+## 最新进展：Glimma 只读教学蒸馏与 L / M / S 学生线（2027-01-01）
+
+> 以下是近期项目文档（`distill/README.md`、`docs/reports/distill-training-log.md`、`docs/planning/PLAN-distill.md`、`docs/planning/PROPOSAL-LMS-continual-distillation-v1.md`、`docs/reports/s-prep-plan-qwen35-08b-v1.md` 及 HCU 实验报告）的汇总；**全部为实验与前置准备，未发布模型、未改动生产契约与判定器、未接入用户对话**。相关报告与权重目前仅在本机工作区，尚未上传本仓库。
+
+- **角色与硬边界**：`Glimma`（Muse-Glimma-1.5-30B-Ora）是唯一固定只读老师母本，不训练、不继续量化、不自迭代；L（8–27B）、M（4B）、S（0.8B 试选）是三条独立学生线，S 不从 4B 剪枝、不复用 4B LoRA。权限、过敏禁忌、日程真值与对外操作承诺仍由本地代码裁定（`distill/contract.py`、`voice/answer_guard.py`、`memory/answer_bench.py`），小模型只在规则允许的候选中选择。
+- **语料冻结**：基于 `stage0/rules_v2.json`（含 M18 强约束：当前健康/饮食约束高于旧偏好）与 154 个合成场景，Glimma 直出 154 条候选 → 逐条人工复核接受 138 / 拒绝 16 → 冻结 **104 train / 34 dev**（`distill/corpus_batch_v2/sft_dataset.jsonl`）。34 条 dev 与 train 同老师、同规则、同模板族，只作回归诊断，**不是独立留出或发布门禁**。
+- **M 档（Qwen3.5-4B BF16 LoRA）**：r=8 / alpha=16、52 步，dev target CE 0.994115 → 0.647807，自动全过 8/34 → 28/34；人工复核仍见禁忌推荐与无实时天气却断言天气的语义错误。
+- **L 档（Qwen3-8B BF16 LoRA，首次实际训练）**：r=8 / alpha=16、252 个投影目标、21,823,488 可训练参数、52 步（pure train 264.15 s，峰值 35.74 GiB allocated / 39.52 GiB reserved），dev target CE 2.034334 → 0.619579，自动全过 15/34 → **28/34**。与同批 4B 最终同为 28/34，**参数升到 8B 未带来自动通过数增加**；自动通过中仍有 3 条语义缺口（无工具支撑的日程承诺、把「无糖」当成无咖啡因、缺实时天气仍给穿衣断言），自动失败中含过敏自相矛盾与无权限代办承诺；当前栈 `do_sample=False` 也不保证跨进程逐字可复现。
+- **S 档前置准备（Qwen3.5-0.8B-Base，运行时总内存 ≤1GB）**：官方 BF16 权重 1,746,942,600 B（文本侧 752.39M 参数）与第三方 Q4_K_M GGUF（529.30 MB，Apache-2.0）已下载并核对 sha256；本地 Ollama `num_ctx=4096` 实测权重 + llama-server 合计约 **806 MiB**、冷启动 3.136 s、22–50 tok/s、中文续写与多数 JSON 格式可用，但 Base 直出存在日期幻觉与契约缺口，仅作运行时诊断。HCU 远端 `/workspace/hcu_s08b` 已重建 DTK PyTorch 2.4.1 + 隔离覆盖层（`transformers 5.8.0` / `peft 0.22.0` / `tokenizers 0.22.2`，必须先 `compat_torch24.install()`），全参 `--smoke` 通过（dev loss 2.807756 → 1.332279，峰值 7.08 GiB allocated / 7.35 GiB reserved），10 步吞吐基准 **285.5 tok/s**（20,865 tokens / 73.08 s）；已生成 600 条确定性短任务（5 类 × 40 条 × train/dev/test，实体与模板互斥），**正式 S 训练未启动**。
+- **门禁与下一步**：当前唯一步骤是 **G1 之前**——先修自动判定器（补禁忌冲突、歧义推荐、无工具后续承诺）、建立真正独立的留出集与语义复核；在判定器可信且留出冻结前不启动 L/S 陪跑，不扩量、不合并、不量化、不发布。HCU 环境为单卡 K500 64 GB 错峰使用，空闲 30 分钟且无排队任务关机。
 
 ---
 
@@ -301,6 +318,7 @@ cd desktop/src-tauri && cargo test
 - [x] **v0.2.0**：Tassel-Silver 全息四向停靠 HUD、MiniMax 优先语音调度、macOS Apple Silicon Tauri v2 桌面端、自建云端 SSE 推送与 Ed25519 签名 OTA
 - [x] **v0.3.0**：**神经时态认知记忆森林**（Fast-Zep 双时态 + 定向 PPR 指向器 + A-MEM 突触预热 + Letta Sleep-Time 六阶段巩固 + Mem0 六类前瞻引擎 + 三槽位模型路由）、TTS 高频冷启动分级缓存、缩放联动光环、直线指令栏、两幕电影级启动自检与全仓零循环依赖解耦
 - [ ] **后续规划**：可选 HTTPS 域名与 TLS 反向代理加固、跨平台 Windows/Linux Tauri 打包分发、更多前瞻场景因子联动
+- [ ] **Glimma 蒸馏门禁 G1**：先修判定器与独立留出及语义复核，再决定 L / M / S 扩量、全参训练与端侧集成（当前状态见上文「最新进展」）
 
 ---
 
@@ -310,4 +328,5 @@ cd desktop/src-tauri && cargo test
 - **接口契约**：[`docs/api-contract.md`](docs/api-contract.md)
 - **云端推送服务部署指南**：[`cloud_push/README.md`](cloud_push/README.md)
 - **视觉 Token 与对比度规范**：[`docs/ui-tokens.md`](docs/ui-tokens.md)
+- **仅本机留存（尚未上传本仓库）**：`docs/planning/PLAN-training.md`、`docs/hcu-glimmer-deployment.md` 与蒸馏相关报告（内容摘要见上文「最新进展」）
 - **产品执行计划书与历史验收报告**：[`docs/planning/`](docs/planning/) · [`docs/reports/`](docs/reports/)
